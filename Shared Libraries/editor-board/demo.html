@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Editor Board — Shared Library Demo</title>
+  <link rel="stylesheet" href="./editor-board.css" />
+  <style>
+    body { margin: 0; background: #f4f6f9; font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #22262e; }
+    .demo-page { max-width: 1080px; margin: 24px auto 40px; padding: 0 16px; display: flex; flex-direction: column; gap: 16px; }
+    .demo-head h1 { margin: 0 0 4px; font-size: 20px; }
+    .demo-head p { margin: 0; color: #687385; font-size: 13px; }
+    .demo-grid { display: grid; grid-template-columns: minmax(0, 640px) minmax(0, 1fr); gap: 16px; align-items: start; }
+    @media (max-width: 1050px) { .demo-grid { grid-template-columns: 1fr; } }
+    .demo-output { background: #fff; border: 1px solid #d8dee6; border-radius: 10px; padding: 14px 16px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04); position: sticky; top: 16px; }
+    .demo-output h2 { margin: 0 0 10px; font-size: 14.5px; }
+    .demo-output .label { font-weight: 600; color: #687385; margin: 10px 0 4px; text-transform: uppercase; letter-spacing: 0.04em; font-size: 10.5px; }
+    .demo-output pre { margin: 0; padding: 8px 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; min-height: 18px; }
+    .demo-output p { margin: 0; color: #475569; line-height: 1.5; font-size: 12.5px; }
+  </style>
+</head>
+<body>
+  <div class="demo-page">
+    <div class="demo-head">
+      <h1>Editor Board — Shared Library Demo</h1>
+      <p>Extracted from Pdf to FEN V1.4 · Setup Position editor. Pick a piece, click or drag on the board, or edit the FEN directly.</p>
+    </div>
+    <div class="demo-grid">
+      <div id="editor"></div>
+      <aside class="demo-output">
+        <h2>Live output</h2>
+        <div class="label">FEN</div>
+        <pre id="liveFen"></pre>
+        <div class="label">Answer movetext (multi-variation PGN)</div>
+        <pre id="liveAnswer">—</pre>
+        <div class="label">Tips</div>
+        <p>Click "Record Answer &amp; Variations", then click a piece and its destination to record the main line. Jump back to an earlier move and play a different move to create a variation.</p>
+      </aside>
+    </div>
+  </div>
+
+  <script type="module">
+    import { createEditorBoard, INITIAL_FEN } from './editor-board.js';
+    const liveFen = document.getElementById('liveFen');
+    const liveAnswer = document.getElementById('liveAnswer');
+    const editor = createEditorBoard(document.getElementById('editor'), {
+      initialFen: INITIAL_FEN,
+      onChange: (fen) => { liveFen.textContent = fen; },
+      onAnswerChange: (text) => { liveAnswer.textContent = text || '—'; },
+    });
+    liveFen.textContent = editor.getFen();
+    window.editorBoard = editor;
+  </script>
+</body>
+</html>
