@@ -115,6 +115,50 @@ export default function App() {
   const [supabaseBusy, setSupabaseBusy] = useState(false)
   const [supabaseMsg, setSupabaseMsg] = useState(null)
   const [categoryError, setCategoryError] = useState('')
+  const [staffSession, setStaffSession] = useState(null)
+  const [staffAuthLoading, setStaffAuthLoading] = useState(true)
+
+  // Staff authentication gates every Supabase admin RPC.
+  useEffect(() => {
+    let active = true
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) setStaffSession(session ?? null)
+    })
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return
+      setStaffSession(data.session ?? null)
+      setStaffAuthLoading(false)
+    })
+    return () => {
+      active = false
+      listener.subscription.unsubscribe()
+    }
+  }, [])
+
+  const handleStaffSignIn = useCallback(async (email, password) => {
+    if (!email || !password) return 'Enter your staff email and password.'
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+    if (error) return error.message || 'Unable to sign in.'
+    if (!data.session) return 'Unable to sign in.'
+    const { data: isStaff, error: staffError } = await supabase.rpc('portal_is_staff')
+    if (staffError || isStaff !== true) {
+      await supabase.auth.signOut()
+      return staffError?.message || 'This account does not have staff access.'
+    }
+    return ''
+  }, [])
+
+  const staffUserId = staffSession?.user?.id || ''
+
+  const handleStaffSignOut = useCallback(async () => {
+    await supabase.auth.signOut()
+    setCategories(DEFAULT_CATEGORIES)
+    setTrainingTypes(DEFAULT_TRAINING_TYPES)
+    setStudyTitles([])
+    setStudyTitleChoice('')
+    setStudyTitlesError('')
+    setSupabaseMsg(null)
+  }, [])
 
   // Persist compiled PGN collection (same key used by the static page)
   useEffect(() => {
@@ -316,8 +360,9 @@ export default function App() {
     return loadStudyTitles(level)
   }, [loadCategories, loadTrainingTypes, loadStudyTitles])
 
-  // ---- Initial admin metadata (no login required) ------------------------
+  // ---- Admin metadata loads only for a signed-in staff session ------------
   useEffect(() => {
+    if (staffAuthLoading || !staffUserId) return undefined
     const timer = window.setTimeout(() => {
       void loadCategories()
       void loadTrainingTypes()
@@ -327,7 +372,7 @@ export default function App() {
       window.clearTimeout(timer)
       studyTitlesRequestIdRef.current += 1
     }
-  }, [loadCategories, loadStudyTitles, loadTrainingTypes])
+  }, [staffAuthLoading, staffUserId, loadCategories, loadStudyTitles, loadTrainingTypes])
 
   // ---- Form handlers -------------------------------------------------------
   const handleFieldChange = (name, value) => {
@@ -518,10 +563,14 @@ export default function App() {
     pdfApiRef.current?.setStatus?.(`Downloaded FEN as ${base}_position.fen`, 'ok')
   }
 
-  // ---- Upload all compiled PGNs (anonymous admin RPCs) ----------------------
+  // ---- Upload all compiled PGNs (staff-authenticated admin RPCs) ------------
   const handleSupabaseUploadAll = async () => {
     setSupabaseMsg(null)
     setNotice(null)
+    if (!staffSession) {
+      setSupabaseMsg({ type: 'err', text: 'Sign in with your staff account before uploading.' })
+      return
+    }
     const entries = savedPuzzles.filter((entry) => (
       entry && String(entry.moves || '').trim() && String(entry.fen || '').trim() && !String(entry.fen).startsWith('8/8/8/8/8/8/8/8')
     ))
@@ -718,6 +767,10 @@ export default function App() {
         />
 
         <SupabaseUploadBox
+          staffEmail={staffSession?.user?.email || ''}
+          staffAuthLoading={staffAuthLoading}
+          onStaffSignIn={handleStaffSignIn}
+          onStaffSignOut={handleStaffSignOut}
           categories={categories}
           categoryChoice={categoryChoice}
           onCategoryChoice={(value) => setCategoryChoice(value)}

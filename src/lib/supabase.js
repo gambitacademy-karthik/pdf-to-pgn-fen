@@ -7,17 +7,11 @@ const supabaseAnonKey =
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
-    autoRefreshToken: false,
+    autoRefreshToken: true,
     detectSessionInUrl: false,
-    persistSession: false,
+    persistSession: true,
+    // Dedicated key so the staff session never collides with the Student Portal
+    // session that shares the gambitacademy-karthik.github.io origin.
+    storageKey: 'gambit_pdf_to_fen_staff_auth',
   },
 })
-
-// Remove sessions saved by earlier staff-login builds; the uploader is login-free now.
-if (typeof window !== 'undefined') {
-  try {
-    window.localStorage.removeItem('gambit_pdf_to_fen_auth')
-  } catch {
-    /* ignore storage errors */
-  }
-}

@@ -1,49 +1,92 @@
--- PDF to PGN/FEN personal admin uploader (no login)
+-- PDF to PGN/FEN admin uploader (staff only)
 --
--- The uploader is used by a single administrator. These SECURITY DEFINER
--- functions expose only the reads/writes needed by the PDF tool while direct
--- table privileges and row-level security remain unchanged for everyone else.
+-- The uploader is used by academy staff signed in with a staff Supabase Auth
+-- account. Every SECURITY DEFINER function below verifies staff membership via
+-- public.portal_is_staff() and is executable only by `authenticated`; anon has
+-- no access. Direct table privileges and row-level security remain unchanged
+-- for everyone else.
 --
--- Apply once in Supabase -> SQL Editor (or with `supabase db query --remote`).
+-- Applying this file also revokes the anon EXECUTE grants that an earlier
+-- login-free version of this uploader introduced.
+--
+-- Apply once in Supabase -> SQL Editor (or with `supabase db push`).
+
+create or replace function public.portal_pdf_require_staff()
+returns void
+language plpgsql
+stable
+set search_path = ''
+as $$
+begin
+  if not public.portal_is_staff() then
+    raise exception 'Staff access required.' using errcode = '42501';
+  end if;
+end;
+$$;
+
+revoke all on function public.portal_pdf_require_staff() from public, anon;
+grant execute on function public.portal_pdf_require_staff() to authenticated, service_role;
 
 create or replace function public.portal_pdf_puzzle_categories()
 returns text[]
-language sql
+language plpgsql
 stable
 security definer
-set search_path = public, pg_temp
+set search_path = ''
 as $$
+declare
+  v_categories text[];
+begin
+  perform public.portal_pdf_require_staff();
+
   select coalesce(
     array_agg(distinct btrim(category) order by btrim(category)),
     '{}'::text[]
   )
+  into v_categories
   from public.puzzles
   where category is not null and btrim(category) <> '';
+
+  return v_categories;
+end;
 $$;
 
 create or replace function public.portal_pdf_training_types()
 returns text[]
-language sql
+language plpgsql
 stable
 security definer
-set search_path = public, pg_temp
+set search_path = ''
 as $$
+declare
+  v_types text[];
+begin
+  perform public.portal_pdf_require_staff();
+
   select coalesce(array_agg(name order by ord nulls last, name), '{}'::text[])
+  into v_types
   from (
     select btrim(name) as name, min(order_index) as ord
     from public.training_methods
     where name is not null and btrim(name) <> ''
     group by btrim(name)
   ) names;
+
+  return v_types;
+end;
 $$;
 
 create or replace function public.portal_pdf_study_titles(p_level integer)
 returns table(title text, chapter_number integer)
-language sql
+language plpgsql
 stable
 security definer
-set search_path = public, pg_temp
+set search_path = ''
 as $$
+begin
+  perform public.portal_pdf_require_staff();
+
+  return query
   select btrim(s.title) as title, s.chapter_number
   from public.studies s
   where s.category = 'Studies/Level ' || greatest(1, least(3, coalesce(p_level, 1)))::text
@@ -51,15 +94,21 @@ as $$
     and left(btrim(s.title), 2) <> '__'
     and s.title <> 'CURRICULUM_TOPIC_ORDER'
   order by s.chapter_number asc nulls last, s.created_at asc;
+end;
 $$;
 
 create or replace function public.portal_pdf_study_target(p_level integer, p_title text)
 returns jsonb
-language sql
+language plpgsql
 stable
 security definer
-set search_path = public, pg_temp
+set search_path = ''
 as $$
+declare
+  v_target jsonb;
+begin
+  perform public.portal_pdf_require_staff();
+
   select jsonb_build_object(
     'id', s.id,
     'title', s.title,
@@ -67,11 +116,15 @@ as $$
     'chapter_number', s.chapter_number,
     'tips', s.tips
   )
+  into v_target
   from public.studies s
   where s.title = btrim(coalesce(p_title, ''))
     and s.category = 'Studies/Level ' || greatest(1, least(3, coalesce(p_level, 1)))::text
   order by s.created_at asc
   limit 1;
+
+  return v_target;
+end;
 $$;
 
 create or replace function public.portal_pdf_import_puzzle(
@@ -82,7 +135,7 @@ create or replace function public.portal_pdf_import_puzzle(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public, pg_temp
+set search_path = ''
 as $$
 declare
   v_title text := btrim(coalesce(p_title, ''));
@@ -92,6 +145,8 @@ declare
   v_existing text;
   v_count integer;
 begin
+  perform public.portal_pdf_require_staff();
+
   if v_title = '' then raise exception 'title is required'; end if;
   if v_pgn = '' then raise exception 'pgn_text is required'; end if;
   if v_category = '' then raise exception 'category is required'; end if;
@@ -146,7 +201,7 @@ create or replace function public.portal_pdf_save_study(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public, pg_temp
+set search_path = ''
 as $$
 declare
   v_category text := 'Studies/Level ' || greatest(1, least(3, coalesce(p_level, 1)))::text;
@@ -158,6 +213,8 @@ declare
   v_chapter integer;
   v_count integer;
 begin
+  perform public.portal_pdf_require_staff();
+
   if v_title = '' then raise exception 'study title is required'; end if;
   if v_pgn = '' then raise exception 'study PGN is required'; end if;
 
@@ -221,7 +278,7 @@ create or replace function public.portal_pdf_import_training(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public, pg_temp
+set search_path = ''
 as $$
 declare
   v_training_type text := coalesce(nullif(btrim(coalesce(p_training_type, '')), ''), 'Openings');
@@ -232,6 +289,8 @@ declare
   v_next_order integer;
   v_inserted integer := 0;
 begin
+  perform public.portal_pdf_require_staff();
+
   if p_rows is null or jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) = 0 then
     raise exception 'at least one training row is required';
   end if;
@@ -299,20 +358,20 @@ begin
 end;
 $$;
 
-revoke all on function public.portal_pdf_puzzle_categories() from public;
-revoke all on function public.portal_pdf_training_types() from public;
-revoke all on function public.portal_pdf_study_titles(integer) from public;
-revoke all on function public.portal_pdf_study_target(integer, text) from public;
-revoke all on function public.portal_pdf_import_puzzle(text, text, text) from public;
-revoke all on function public.portal_pdf_save_study(integer, text, text, text) from public;
-revoke all on function public.portal_pdf_import_training(text, text, jsonb) from public;
+revoke all on function public.portal_pdf_puzzle_categories() from public, anon;
+revoke all on function public.portal_pdf_training_types() from public, anon;
+revoke all on function public.portal_pdf_study_titles(integer) from public, anon;
+revoke all on function public.portal_pdf_study_target(integer, text) from public, anon;
+revoke all on function public.portal_pdf_import_puzzle(text, text, text) from public, anon;
+revoke all on function public.portal_pdf_save_study(integer, text, text, text) from public, anon;
+revoke all on function public.portal_pdf_import_training(text, text, jsonb) from public, anon;
 
-grant execute on function public.portal_pdf_puzzle_categories() to anon, authenticated;
-grant execute on function public.portal_pdf_training_types() to anon, authenticated;
-grant execute on function public.portal_pdf_study_titles(integer) to anon, authenticated;
-grant execute on function public.portal_pdf_study_target(integer, text) to anon, authenticated;
-grant execute on function public.portal_pdf_import_puzzle(text, text, text) to anon, authenticated;
-grant execute on function public.portal_pdf_save_study(integer, text, text, text) to anon, authenticated;
-grant execute on function public.portal_pdf_import_training(text, text, jsonb) to anon, authenticated;
+grant execute on function public.portal_pdf_puzzle_categories() to authenticated;
+grant execute on function public.portal_pdf_training_types() to authenticated;
+grant execute on function public.portal_pdf_study_titles(integer) to authenticated;
+grant execute on function public.portal_pdf_study_target(integer, text) to authenticated;
+grant execute on function public.portal_pdf_import_puzzle(text, text, text) to authenticated;
+grant execute on function public.portal_pdf_save_study(integer, text, text, text) to authenticated;
+grant execute on function public.portal_pdf_import_training(text, text, jsonb) to authenticated;
 
 notify pgrst, 'reload schema';

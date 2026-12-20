@@ -1,4 +1,10 @@
+import { useState } from 'react'
+
 export default function SupabaseUploadBox({
+  staffEmail,
+  staffAuthLoading,
+  onStaffSignIn,
+  onStaffSignOut,
   categories,
   categoryChoice,
   onCategoryChoice,
@@ -37,6 +43,34 @@ export default function SupabaseUploadBox({
   categoryError,
   trainingTypesError,
 }) {
+  const [staffEmailInput, setStaffEmailInput] = useState('')
+  const [staffPassword, setStaffPassword] = useState('')
+  const [staffAuthBusy, setStaffAuthBusy] = useState(false)
+  const [staffAuthError, setStaffAuthError] = useState('')
+
+  async function handleStaffSignInSubmit(event) {
+    event.preventDefault()
+    setStaffAuthError('')
+    setStaffAuthBusy(true)
+    try {
+      const message = await onStaffSignIn(staffEmailInput.trim(), staffPassword)
+      if (message) setStaffAuthError(message)
+      else setStaffPassword('')
+    } finally {
+      setStaffAuthBusy(false)
+    }
+  }
+
+  async function handleStaffSignOutClick() {
+    setStaffAuthError('')
+    setStaffAuthBusy(true)
+    try {
+      await onStaffSignOut()
+    } finally {
+      setStaffAuthBusy(false)
+    }
+  }
+
   const showNewCategoryInput = categoryChoice === '__new__'
   const hasPuzzles = puzzleCount > 0
   const destinations = {
@@ -61,15 +95,70 @@ export default function SupabaseUploadBox({
           <span>☁ Upload All PGN to Supabase</span>
           <span className="brand-badge portal-badge">Admin Tools</span>
         </h2>
-        <div className="staff-chip" title="Personal admin uploader">
+        <div className="staff-chip" title="Staff sign-in required">
           <span className="staff-dot" />
-          <span className="staff-email" aria-live="polite">No login required</span>
+          <span className="staff-email" aria-live="polite">
+            {staffAuthLoading ? 'Checking staff session…' : (staffEmail || 'Staff sign-in required')}
+          </span>
+          {staffEmail && !staffAuthLoading && (
+            <button
+              className="btn"
+              disabled={staffAuthBusy}
+              onClick={handleStaffSignOutClick}
+              type="button"
+            >
+              {staffAuthBusy ? 'Signing out…' : 'Sign out'}
+            </button>
+          )}
         </div>
       </div>
 
       <div className="supabase-body">
+        {staffAuthLoading ? (
+          <p className="staff-login-hint">Checking your staff session…</p>
+        ) : !staffEmail ? (
+          <form className="staff-login-form" onSubmit={handleStaffSignInSubmit}>
+            <p className="staff-login-hint">
+              Personal admin uploader — sign in with your academy staff account. Uploads are restricted to staff and only appear after a successful sign-in.
+            </p>
+            <div className="field-group">
+              <label className="field-label" htmlFor="staffEmail">Staff email</label>
+              <input
+                autoComplete="username"
+                className="text-input"
+                disabled={staffAuthBusy}
+                id="staffEmail"
+                onChange={(event) => setStaffEmailInput(event.target.value)}
+                placeholder="coach@example.com"
+                required
+                type="email"
+                value={staffEmailInput}
+              />
+            </div>
+            <div className="field-group">
+              <label className="field-label" htmlFor="staffPassword">Password</label>
+              <input
+                autoComplete="current-password"
+                className="text-input"
+                disabled={staffAuthBusy}
+                id="staffPassword"
+                onChange={(event) => setStaffPassword(event.target.value)}
+                required
+                type="password"
+                value={staffPassword}
+              />
+            </div>
+            {staffAuthError && <div className="inline-notice err" role="alert">{staffAuthError}</div>}
+            <div className="save-actions-row">
+              <button className="btn btn-success" disabled={staffAuthBusy} type="submit">
+                {staffAuthBusy ? 'Signing in…' : 'Sign in as staff'}
+              </button>
+            </div>
+          </form>
+        ) : (
+        <>
         <p className="staff-login-hint">
-          Personal admin uploader — compile every puzzle first, then upload the whole PGN collection here in one click. No sign-in needed. Destination lists are re-fetched live from Supabase after every upload.
+          Personal admin uploader — compile every puzzle first, then upload the whole PGN collection here in one click. Destination lists are re-fetched live from Supabase after every upload.
         </p>
 
         {categoryError && destination === 'puzzles' && (
@@ -296,6 +385,8 @@ export default function SupabaseUploadBox({
         </div>
 
         {message && <div className={`inline-notice ${message.type || 'info'}`} role="status">{message.text}</div>}
+        </>
+        )}
       </div>
     </section>
   )
