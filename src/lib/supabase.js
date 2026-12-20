@@ -7,9 +7,17 @@ const supabaseAnonKey =
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
-    autoRefreshToken: true,
+    autoRefreshToken: false,
     detectSessionInUrl: false,
-    persistSession: true,
-    storageKey: 'gambit_pdf_to_fen_auth',
+    persistSession: false,
   },
 })
+
+// Remove sessions saved by earlier staff-login builds; the uploader is login-free now.
+if (typeof window !== 'undefined') {
+  try {
+    window.localStorage.removeItem('gambit_pdf_to_fen_auth')
+  } catch {
+    /* ignore storage errors */
+  }
+}

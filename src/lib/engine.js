@@ -73,16 +73,57 @@ function buildAnswerMovetext(fen, linesSan) {
  * Analyse a position with the shared Stockfish engine.
  * Returns { fen, depth, bestmove, movetext, lines: [{ multipv, depth, cp, mate, evalText, sanMoves, lineText }] }.
  */
+function createStoppedError() {
+  const error = new Error('Analysis stopped.')
+  error.name = 'AbortError'
+  return error
+}
+
+function buildEngineResult(cleanFen, linesMap, multipv, bestmove = '') {
+  const entries = [...linesMap.values()]
+    .filter((entry) => entry.pv && entry.pv.length > 0)
+    .sort((a, b) => a.multipv - b.multipv)
+    .slice(0, multipv)
+  const lines = entries
+    .map((entry) => {
+      const sanMoves = uciPvToSan(cleanFen, entry.pv)
+      return {
+        multipv: entry.multipv,
+        depth: entry.depth,
+        cp: entry.cp,
+        mate: entry.mate,
+        evalText: formatEval(entry.cp, entry.mate),
+        sanMoves,
+        lineText: tokenizeLine(cleanFen, sanMoves).join(' '),
+      }
+    })
+    .filter((line) => line.sanMoves.length > 0)
+  const movetext = buildAnswerMovetext(cleanFen, lines.map((line) => line.sanMoves))
+  return {
+    fen: cleanFen,
+    depth: Math.max(0, ...lines.map((line) => line.depth || 0)),
+    bestmove,
+    movetext,
+    lines,
+  }
+}
+
 export function analyzePosition(fen, options = {}) {
   const multipv = Math.max(1, options.multipv || DEFAULT_ENGINE_MULTIPV)
   const depth = Math.max(1, options.depth || DEFAULT_ENGINE_DEPTH)
   const timeoutMs = options.timeoutMs || 90000
+  const startupTimeoutMs = options.startupTimeoutMs || 15000
+  const signal = options.signal
   const onProgress = options.onProgress
 
   return new Promise((resolve, reject) => {
     const cleanFen = String(fen || '').trim()
     if (!cleanFen) {
       reject(new Error('Load a position on the board first.'))
+      return
+    }
+    if (signal && signal.aborted) {
+      reject(createStoppedError())
       return
     }
     try {
@@ -92,24 +133,41 @@ export function analyzePosition(fen, options = {}) {
       return
     }
 
+    const maxAttempts = 2
+    let attempt = 0
     let worker = null
     let blobUrl = null
     let settled = false
+    let phase = 'starting'
+    let bestmove = ''
+    let startupTimer = null
+    let overallTimer = null
     const linesMap = new Map()
-    let maxDepth = 0
 
-    const cleanup = () => {
-      clearTimeout(timer)
-      try {
-        if (worker) worker.terminate()
-      } catch {
-        /* ignore */
-      }
+    const revokeBlob = () => {
       try {
         if (blobUrl) URL.revokeObjectURL(blobUrl)
       } catch {
         /* ignore */
       }
+      blobUrl = null
+    }
+
+    const terminateWorker = () => {
+      try {
+        if (worker) worker.terminate()
+      } catch {
+        /* ignore */
+      }
+      worker = null
+    }
+
+    const cleanup = () => {
+      clearTimeout(startupTimer)
+      clearTimeout(overallTimer)
+      if (signal) signal.removeEventListener('abort', onAbort)
+      terminateWorker()
+      revokeBlob()
     }
 
     const finish = (err, value) => {
@@ -120,96 +178,152 @@ export function analyzePosition(fen, options = {}) {
       else resolve(value)
     }
 
-    const timer = setTimeout(() => finish(new Error('Engine timed out. Try a smaller position or retry.')), timeoutMs)
+    const currentResult = () => buildEngineResult(cleanFen, linesMap, multipv, bestmove)
 
-    try {
-      const scriptUrl = new URL(engineUrl, window.location.href).href
-      const workerCode = `importScripts(${JSON.stringify(scriptUrl)});`
-      blobUrl = URL.createObjectURL(new Blob([workerCode], { type: 'application/javascript' }))
-      worker = new Worker(blobUrl)
-    } catch (err) {
-      finish(new Error('Could not start the Stockfish worker: ' + (err.message || err)))
-      return
+    function onAbort() {
+      if (settled) return
+      try {
+        if (worker) worker.postMessage('stop')
+      } catch {
+        /* ignore */
+      }
+      finish(createStoppedError())
     }
 
-    worker.onerror = (event) => {
-      finish(new Error('Stockfish worker failed: ' + (event && event.message ? event.message : 'unknown error')))
+    if (signal) signal.addEventListener('abort', onAbort, { once: true })
+
+    function scheduleStartupTimeout(message) {
+      clearTimeout(startupTimer)
+      startupTimer = setTimeout(() => {
+        if (settled || (phase !== 'starting' && phase !== 'configuring')) return
+        if (attempt < maxAttempts) {
+          startAttempt()
+          return
+        }
+        const partial = currentResult()
+        if (partial.movetext) finish(null, partial)
+        else finish(new Error(message + ' Press Record Answer & Variations to retry.'))
+      }, startupTimeoutMs)
     }
 
-    worker.onmessage = (event) => {
-      const raw = typeof event.data === 'string' ? event.data : ''
-      if (!raw) return
-      for (const line of raw.split(/\r?\n/)) {
-        const msg = line.trim()
-        if (!msg || settled) continue
-        if (msg === 'uciok') {
-          worker.postMessage(`setoption name MultiPV value ${multipv}`)
-          worker.postMessage('isready')
-        } else if (msg === 'readyok') {
-          worker.postMessage(`position fen ${cleanFen}`)
-          worker.postMessage(`go depth ${depth}`)
-        } else if (msg.startsWith('info')) {
-          const pvMatch = msg.match(/\bpv\s+(.+)$/)
-          if (!pvMatch) continue
-          const mpMatch = msg.match(/\bmultipv\s+(\d+)/)
-          const depthMatch = msg.match(/\bdepth\s+(\d+)/)
-          const cpMatch = msg.match(/\bscore\s+cp\s+(-?\d+)/)
-          const mateMatch = msg.match(/\bscore\s+mate\s+(-?\d+)/)
-          const idx = mpMatch ? parseInt(mpMatch[1], 10) : 1
-          const depthNow = depthMatch ? parseInt(depthMatch[1], 10) : 0
-          const entry = {
-            multipv: idx,
-            depth: depthNow,
-            cp: cpMatch ? parseInt(cpMatch[1], 10) : null,
-            mate: mateMatch ? parseInt(mateMatch[1], 10) : null,
-            pv: pvMatch[1].trim().split(/\s+/),
-          }
-          linesMap.set(idx, entry)
-          if (depthNow > maxDepth) {
-            maxDepth = depthNow
-            if (typeof onProgress === 'function') onProgress({ depth: depthNow, multipv: idx })
-          } else if (typeof onProgress === 'function') {
-            onProgress({ depth: depthNow || maxDepth, multipv: idx })
-          }
-        } else if (msg.startsWith('bestmove')) {
-          const bestmove = msg.split(/\s+/)[1] || ''
-          const entries = [...linesMap.values()]
-            .filter((e) => e.pv && e.pv.length > 0)
-            .sort((a, b) => a.multipv - b.multipv)
-            .slice(0, multipv)
-          const lines = entries
-            .map((entry) => {
-              const sanMoves = uciPvToSan(cleanFen, entry.pv)
-              return {
-                multipv: entry.multipv,
-                depth: entry.depth,
-                cp: entry.cp,
-                mate: entry.mate,
-                evalText: formatEval(entry.cp, entry.mate),
-                sanMoves,
-                lineText: tokenizeLine(cleanFen, sanMoves).join(' '),
-              }
+    function handleEngineFailure(message) {
+      if (settled) return
+      const partial = currentResult()
+      if (partial.movetext) {
+        finish(null, partial)
+        return
+      }
+      if (attempt < maxAttempts) {
+        startAttempt()
+        return
+      }
+      finish(new Error(message))
+    }
+
+    function startAttempt() {
+      clearTimeout(startupTimer)
+      terminateWorker()
+      revokeBlob()
+      attempt += 1
+      phase = 'starting'
+      bestmove = ''
+      linesMap.clear()
+
+      let current
+      try {
+        const scriptUrl = new URL(engineUrl, window.location.href).href
+        const workerCode = `importScripts(${JSON.stringify(scriptUrl)});`
+        blobUrl = URL.createObjectURL(new Blob([workerCode], { type: 'application/javascript' }))
+        current = new Worker(blobUrl)
+        worker = current
+      } catch (err) {
+        if (attempt < maxAttempts) {
+          startAttempt()
+          return
+        }
+        finish(new Error('Could not start the Stockfish worker: ' + (err.message || err)))
+        return
+      }
+
+      current.onerror = () => {
+        if (settled || worker !== current) return
+        handleEngineFailure('Stockfish worker failed to load. Please retry.')
+      }
+
+      current.onmessageerror = () => {
+        if (settled || worker !== current) return
+        handleEngineFailure('Stockfish worker could not read the engine response. Please retry.')
+      }
+
+      current.onmessage = (event) => {
+        if (settled || worker !== current) return
+        const raw = typeof event.data === 'string' ? event.data : ''
+        if (!raw) return
+        for (const line of raw.split(/\r?\n/)) {
+          const msg = line.trim()
+          if (!msg || settled || worker !== current) continue
+          if (msg === 'uciok') {
+            clearTimeout(startupTimer)
+            phase = 'configuring'
+            current.postMessage(`setoption name MultiPV value ${multipv}`)
+            current.postMessage('isready')
+            scheduleStartupTimeout('Stockfish did not finish starting.')
+          } else if (msg === 'readyok') {
+            if (phase !== 'configuring') continue
+            clearTimeout(startupTimer)
+            phase = 'searching'
+            current.postMessage(`position fen ${cleanFen}`)
+            current.postMessage(`go depth ${depth}`)
+          } else if (msg.startsWith('info')) {
+            const pvMatch = msg.match(/\bpv\s+(.+)$/)
+            if (!pvMatch) continue
+            const mpMatch = msg.match(/\bmultipv\s+(\d+)/)
+            const depthMatch = msg.match(/\bdepth\s+(\d+)/)
+            const cpMatch = msg.match(/\bscore\s+cp\s+(-?\d+)/)
+            const mateMatch = msg.match(/\bscore\s+mate\s+(-?\d+)/)
+            const idx = mpMatch ? parseInt(mpMatch[1], 10) : 1
+            const depthNow = depthMatch ? parseInt(depthMatch[1], 10) : 0
+            linesMap.set(idx, {
+              multipv: idx,
+              depth: depthNow,
+              cp: cpMatch ? parseInt(cpMatch[1], 10) : null,
+              mate: mateMatch ? parseInt(mateMatch[1], 10) : null,
+              pv: pvMatch[1].trim().split(/\s+/),
             })
-            .filter((line) => line.sanMoves.length > 0)
-          const movetext = buildAnswerMovetext(
-            cleanFen,
-            lines.map((line) => line.sanMoves),
-          )
-          if (!movetext) {
-            finish(new Error('Stockfish did not return a move for this position. Is the position already checkmate/stalemate?'))
-            return
+            if (typeof onProgress === 'function') {
+              try {
+                onProgress({ depth: depthNow, multipv: idx })
+              } catch {
+                /* ignore progress callback errors */
+              }
+            }
+          } else if (msg.startsWith('bestmove')) {
+            clearTimeout(startupTimer)
+            bestmove = msg.split(/\s+/)[1] || ''
+            const result = currentResult()
+            if (!result.movetext) {
+              finish(new Error('Stockfish did not return a move for this position. Is the position already checkmate/stalemate?'))
+              return
+            }
+            finish(null, result)
           }
-          finish(null, {
-            fen: cleanFen,
-            depth: Math.max(0, ...lines.map((l) => l.depth || 0)),
-            bestmove,
-            movetext,
-            lines,
-          })
         }
       }
+
+      scheduleStartupTimeout('Stockfish engine did not start.')
+      current.postMessage('uci')
     }
 
-    worker.postMessage('uci')
+    overallTimer = setTimeout(() => {
+      if (settled) return
+      const partial = currentResult()
+      if (partial.movetext) {
+        finish(null, partial)
+        return
+      }
+      finish(new Error('Engine timed out. Please press Record Answer & Variations to retry.'))
+    }, timeoutMs)
+
+    startAttempt()
   })
 }

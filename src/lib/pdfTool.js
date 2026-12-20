@@ -8,9 +8,9 @@
 import * as ort from 'onnxruntime-web/wasm';
 import { createRecognizer, resolveOrientation, placementToFen, extractTiles, probsToPlacement } from '@scoriiu/fenshot';
 import * as pdfjsLib from 'pdfjs-dist';
+import bundledPdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
-const PDF_WORKER_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
-pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
+pdfjsLib.GlobalWorkerOptions.workerSrc = bundledPdfWorkerUrl;
 
 const TESSERACT_ESM_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js';
 const TESSERACT_WORKER_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js';
@@ -154,27 +154,34 @@ export function initPdfTool(bridge = {}) {
     btnZoomFit.addEventListener('click', fitToWidth);
 
     async function loadPdfDocument(buffer) {
-      try {
-        return await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
-      } catch {
-        if (!globalThis.pdfjsWorker) {
-          globalThis.pdfjsWorker = await import(PDF_WORKER_URL);
-        }
-        return await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
-      }
+      return await pdfjsLib.getDocument({ data: new Uint8Array(buffer.slice(0)) }).promise;
     }
 
+    let openPdfRequestSeq = 0;
+
     async function openPdfFile(file) {
+      const requestId = ++openPdfRequestSeq;
       setSnapStatus(`Opening PDF "${file.name}"...`);
       try {
         const buffer = await file.arrayBuffer();
+        if (requestId !== openPdfRequestSeq) return;
         cancelActiveScan();
         resetDetectedState();
-        if (pdfDoc) {
-          await pdfDoc.destroy();
-          pdfDoc = null;
+        if (activeRenderTask) {
+          try { activeRenderTask.cancel(); } catch {}
+          activeRenderTask = null;
         }
-        pdfDoc = await loadPdfDocument(buffer);
+        const previousDoc = pdfDoc;
+        pdfDoc = null;
+        if (previousDoc) {
+          try { await previousDoc.destroy(); } catch {}
+        }
+        const loadedDoc = await loadPdfDocument(buffer);
+        if (requestId !== openPdfRequestSeq) {
+          try { await loadedDoc.destroy(); } catch {}
+          return;
+        }
+        pdfDoc = loadedDoc;
         sourceKind = 'pdf';
         totalPages = pdfDoc.numPages;
         currentPage = 1;
@@ -198,9 +205,11 @@ export function initPdfTool(bridge = {}) {
         updateScanButtons();
 
         await renderPdfPage(1, true);
+        if (requestId !== openPdfRequestSeq) return;
         setSnapStatus(`Loaded "${file.name}" (${totalPages} pages). Auto-scanning all pages for chessboards...`);
         startPdfScan({ autoLoadFirst: true });
       } catch (err) {
+        if (requestId !== openPdfRequestSeq) return;
         console.error(err);
         setSnapStatus(`Failed to open PDF: ${err.message || err}`, 'err');
       }
@@ -276,6 +285,7 @@ export function initPdfTool(bridge = {}) {
     });
 
     function openImageFile(fileOrBlob, name = 'Pasted Screenshot') {
+      openPdfRequestSeq += 1;
       const url = URL.createObjectURL(fileOrBlob);
       const img = new Image();
       img.onload = () => {

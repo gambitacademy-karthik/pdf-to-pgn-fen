@@ -29,6 +29,32 @@ export function normalizeMovesForPgn(rawMoves, fen) {
   return active === 'b' ? `${fullMoveNum}... ${text}` : `${fullMoveNum}. ${text}`
 }
 
+/** Position identity for duplicate checks: placement, side to move, castling rights, en passant. Move counters are ignored. */
+export function positionKey(fen) {
+  const parts = String(fen || '').trim().split(/\s+/)
+  if (parts.length < 2) return ''
+  return parts.slice(0, 4).join(' ')
+}
+
+function movetextKey(moves) {
+  return String(moves || '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s*(?:\*|1-0|0-1|1\/2-1\/2)\s*$/, '')
+    .trim()
+}
+
+/** Index of the compiled puzzle that already holds this position, or -1. `ignoreIndex` skips the puzzle currently being edited. */
+export function findDuplicatePuzzle(savedPuzzles, entry, ignoreIndex = -1) {
+  const key = positionKey(entry && entry.fen)
+  if (!key) return -1
+  return (savedPuzzles || []).findIndex((p, i) => i !== ignoreIndex && p && positionKey(p.fen) === key)
+}
+
+export function answersMatch(a, b) {
+  const key = movetextKey(a)
+  return key !== '' && key === movetextKey(b)
+}
+
 export function formatSinglePgn(p) {
   const active = (String(p.fen || '').split(/\s+/)[1] || 'w') === 'b' ? 'Black to move' : 'White to move'
   const esc = (s) => String(s ?? '').replace(/"/g, '\\"')

@@ -6,13 +6,21 @@ Standalone PDF to FEN and PGN puzzle compiler for Gambit Chess Academy.
 
 ## Features
 
-- Extract chess positions from PDF pages or screenshots.
+- Extract chess positions from PDF pages or screenshots. PDF.js and its worker are bundled locally for reliable loading.
 - Edit positions on the setup board and run the bundled Stockfish 10.0.2 engine to record answers and variations.
+- Start/stop engine analysis from the **Record Answer & Variations / Stop Analysis** toggle. Timeout/worker errors recover automatically, and partial analysis is returned when available.
+- Step through answer moves with **◀ Back / Forward ▶** to verify the main line on the board.
 - Compile multi-variation PGN puzzle collections and export FEN/PGN files locally.
-- Save directly to Supabase Student Portal admin tables using a verified Coach Portal staff account:
+- Duplicate guard: `+ Save Puzzle to PGN` compares the current position (FEN placement, side to move, castling, en passant) against the Compiled PGN Collection and skips it if the position is already saved, highlighting the existing puzzle. The same check also applies when updating an edited puzzle.
+- Compile every puzzle locally first (`+ Save Puzzle to PGN`), then upload the **entire compiled PGN collection in one click** (`☁ Upload All PGN to …`) without login through the personal admin uploader. There is no per-puzzle upload:
   - Puzzle Admin → `puzzles`
   - Studies Admin → `studies` (choose a study title + level, add a new title, and auto-continue the next position/chapter number)
   - Training Admin → `opening_studies`
+- Live refresh: after each upload the app re-fetches the destination's data from Supabase (puzzle categories, study titles, or training modules) and reads the saved study back to confirm the stored position count. Destination data is also refreshed when you switch the destination.
+
+## Supabase setup
+
+Apply `supabase/migrations/20261219220000_pdf_to_pgn_fen_anonymous_import.sql` in Supabase SQL Editor (or execute it with the Supabase CLI). It creates the scoped anonymous `portal_pdf_*` read/import functions; direct table privileges and RLS remain unchanged.
 
 ## Local development
 

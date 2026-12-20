@@ -440,6 +440,59 @@
   color: var(--muted);
 }
 
+/* ---------- Answer replay controls ---------- */
+
+.editor-board .eb-replay-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f4f6f9;
+}
+
+.editor-board .eb-replay-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-right: 2px;
+}
+
+.editor-board .eb-replay-status {
+  margin-left: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.editor-board .btn-stop,
+.editor-board .btn-stop:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #f87171;
+  color: #b91c1c;
+}
+
+.editor-board.eb-theme-dark .eb-replay-bar {
+  background: #0b1220;
+  border-color: #1e293b;
+}
+
+.editor-board.eb-theme-dark .eb-replay-label,
+.editor-board.eb-theme-dark .eb-replay-status {
+  color: #94a3b8;
+}
+
+.editor-board.eb-theme-dark .btn-stop,
+.editor-board.eb-theme-dark .btn-stop:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+}
+
 /* ---------- Responsive ---------- */
 
 @media (max-width: 680px) {

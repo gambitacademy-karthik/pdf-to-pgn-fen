@@ -113,6 +113,13 @@ const TEMPLATE = `
       </div>
       <div class="fen-hint">Type or paste FEN and press 'Enter'</div>
     </div>
+
+    <div class="eb-replay-bar">
+      <span class="eb-replay-label">Check move order:</span>
+      <button type="button" class="btn btn-sm" data-eb="replay-back" disabled title="Go back one move">&#9664; Back</button>
+      <button type="button" class="btn btn-sm" data-eb="replay-forward" disabled title="Go forward one move">Forward &#9654;</button>
+      <span class="eb-replay-status" data-eb="replay-status" aria-live="polite">Move 0 / 0</span>
+    </div>
   </div>
 </div>
 `;
@@ -153,6 +160,10 @@ export function createEditorBoard(container, options = {}) {
   const selToPlay = ref('to-play');
   const viewOrientationLabel = ref('orientation-label');
   const btnRecordMoves = ref('record');
+  const btnStopRecord = ref('stop-record');
+  const btnReplayBack = ref('replay-back');
+  const btnReplayForward = ref('replay-forward');
+  const replayStatusEl = ref('replay-status');
   const recordPanel = ref('record-panel');
   const moveTreeEl = ref('move-tree');
   const nodeCommentInput = ref('node-comment');
@@ -188,6 +199,12 @@ export function createEditorBoard(container, options = {}) {
   let engineSolving = false;
   let engineResult = null;
   let selectedEngineLines = new Set();
+  let engineAbortController = null;
+  let engineRunSeq = 0;
+
+  // Replay controls for stepping through the main answer line on the board.
+  let replayBaseFen = null;
+  let replayIndex = 0;
 
   // chess.js is only needed for the move recorder; load it lazily.
   let ChessCtor = opts.Chess || null;
@@ -226,8 +243,116 @@ export function createEditorBoard(container, options = {}) {
     return engineAnswer !== null ? engineAnswer : (recRootHead ? serializeMoveLine(recRootHead) : '');
   }
 
-  function notifyAnswerChange() {
+  function notifyAnswerChange(baseFen = replayBaseFen) {
+    const wasAtReplayMove = replayIndex > 0;
+    const nextBaseFen = baseFen || replayBaseFen || lastResetFen || null;
+    replayBaseFen = nextBaseFen;
+    replayIndex = 0;
+    if (wasAtReplayMove && nextBaseFen) {
+      loadFen(nextBaseFen, { keepRecording: true, preserveReplay: true });
+    }
+    updateReplayControls();
     if (typeof opts.onAnswerChange === 'function') opts.onAnswerChange(getAnswerText(), api);
+  }
+
+  function parseMainlineSan(movetext) {
+    let text = String(movetext || '')
+      .replace(/\{[^}]*\}/g, ' ')
+      .replace(/;[^\r\n]*/g, ' ');
+    let previous;
+    do {
+      previous = text;
+      text = text.replace(/\([^()]*\)/g, ' ');
+    } while (text !== previous);
+    return text
+      .replace(/\$\d+/g, ' ')
+      .split(/\s+/)
+      .map((token) => token.replace(/^\d+\.+/, '').replace(/[!?]+$/, '').trim())
+      .filter((token) => token && !/^(?:\*|1-0|0-1|1\/2-1\/2)$/.test(token));
+  }
+
+  function buildReplayTimeline() {
+    const rawMoves = parseMainlineSan(getAnswerText());
+    if (!rawMoves.length || typeof ChessCtor !== 'function') return null;
+    const baseFen = replayBaseFen || lastResetFen || buildCurrentFen();
+    let chess;
+    try {
+      chess = new ChessCtor(baseFen);
+    } catch {
+      return null;
+    }
+    const sans = [];
+    const fens = [baseFen];
+    for (const san of rawMoves) {
+      try {
+        const move = chess.move(san);
+        if (!move) break;
+        sans.push(move.san);
+        fens.push(chess.fen());
+      } catch {
+        break;
+      }
+    }
+    return sans.length ? { baseFen, sans, fens } : null;
+  }
+
+  function updateReplayControls(timeline = null) {
+    const total = timeline ? timeline.sans.length : (() => {
+      const rawCount = parseMainlineSan(getAnswerText()).length;
+      if (!rawCount) return 0;
+      if (typeof ChessCtor === 'function') {
+        const built = buildReplayTimeline();
+        return built ? built.sans.length : 0;
+      }
+      return rawCount;
+    })();
+    replayIndex = Math.max(0, Math.min(replayIndex, total));
+    if (btnReplayBack) btnReplayBack.disabled = replayIndex <= 0;
+    if (btnReplayForward) btnReplayForward.disabled = total === 0 || replayIndex >= total;
+    if (replayStatusEl) {
+      if (!total) {
+        replayStatusEl.textContent = 'Move 0 / 0';
+      } else {
+        const built = timeline || (typeof ChessCtor === 'function' ? buildReplayTimeline() : null);
+        const current = built && replayIndex > 0 ? ` · ${built.sans[replayIndex - 1]}` : '';
+        replayStatusEl.textContent = `Move ${replayIndex} / ${total}${current}`;
+      }
+    }
+  }
+
+  async function stepReplay(delta) {
+    if (typeof ChessCtor !== 'function') {
+      try {
+        await resolveChess();
+      } catch (err) {
+        notifyError('Could not load the chess rules library needed to replay moves: ' + (err && err.message ? err.message : err));
+        return;
+      }
+    }
+    if (recordingMode) stopRecordingMoves(true);
+    if (engineSolving) stopEngineAnalysis();
+    const timeline = buildReplayTimeline();
+    if (!timeline) {
+      updateReplayControls();
+      return;
+    }
+    if (delta > 0) {
+      if (replayIndex < timeline.sans.length && loadFen(timeline.fens[replayIndex + 1], { keepRecording: true, preserveReplay: true })) {
+        replayIndex += 1;
+      }
+    } else if (delta < 0 && replayIndex > 0) {
+      if (loadFen(timeline.fens[replayIndex - 1], { keepRecording: true, preserveReplay: true })) {
+        replayIndex -= 1;
+      }
+    }
+    updateReplayControls(timeline);
+  }
+
+  function markBoardEdited() {
+    if (engineSolving) stopEngineAnalysis();
+    replayBaseFen = buildCurrentFen();
+    replayIndex = 0;
+    updateReplayControls();
   }
 
   function notifyEngineStatus(payload) {
@@ -287,7 +412,7 @@ export function createEditorBoard(container, options = {}) {
     notifyFenChange();
   }
 
-  function loadFen(fenStr, { rememberAsReset = false, clearLowConf = true, keepRecording = false } = {}) {
+  function loadFen(fenStr, { rememberAsReset = false, clearLowConf = true, keepRecording = false, preserveReplay = false } = {}) {
     const parts = String(fenStr || '').trim().split(/\s+/);
     if (!parts[0]) return false;
     const ranks = parts[0].split('/');
@@ -311,6 +436,7 @@ export function createEditorBoard(container, options = {}) {
     }
 
     if (!keepRecording && recordingMode) stopRecordingMoves(false);
+    if (!keepRecording && engineSolving) stopEngineAnalysis();
 
     boardGrid = nextGrid;
     toPlay = parts[1] === 'b' ? 'b' : 'w';
@@ -327,9 +453,14 @@ export function createEditorBoard(container, options = {}) {
 
     if (clearLowConf) lowConfSquares.clear();
     if (rememberAsReset) lastResetFen = buildCurrentFen();
+    if (!preserveReplay) {
+      replayBaseFen = buildCurrentFen();
+      replayIndex = 0;
+    }
 
     syncControlsToFen();
     renderBoard();
+    updateReplayControls();
     return true;
   }
 
@@ -430,6 +561,7 @@ export function createEditorBoard(container, options = {}) {
           } else {
             return;
           }
+          markBoardEdited();
           syncControlsToFen();
           renderBoard();
         });
@@ -439,6 +571,7 @@ export function createEditorBoard(container, options = {}) {
           if (recordingMode) return;
           lowConfSquares.delete(`${r},${c}`);
           boardGrid[r][c] = null;
+          markBoardEdited();
           syncControlsToFen();
           renderBoard();
         });
@@ -465,6 +598,7 @@ export function createEditorBoard(container, options = {}) {
             }
           }
           dragSourceSquare = null;
+          markBoardEdited();
           syncControlsToFen();
           renderBoard();
         });
@@ -493,6 +627,7 @@ export function createEditorBoard(container, options = {}) {
       return false;
     }
 
+    if (engineSolving) stopEngineAnalysis();
     recordingMode = true;
     recStartFen = fen;
     recRootHead = null;
@@ -500,12 +635,10 @@ export function createEditorBoard(container, options = {}) {
     recParentMap.clear();
     recFromSq = null;
     activeTool = null;
-    if (engineAnswer !== null) {
-      engineAnswer = null;
-      engineResult = null;
-      selectedEngineLines.clear();
-      notifyAnswerChange();
-    }
+    engineAnswer = null;
+    engineResult = null;
+    selectedEngineLines.clear();
+    notifyAnswerChange(recStartFen);
     recordPanel.classList.remove('engine-mode');
     if (recordTopTextEl) recordTopTextEl.innerHTML = recordTopDefaultHtml;
     root.querySelectorAll('.palette-item').forEach((el) => el.classList.remove('selected'));
@@ -522,10 +655,11 @@ export function createEditorBoard(container, options = {}) {
     btnRecordMoves.classList.remove('btn-active');
     recordPanel.classList.remove('active');
     if (restoreStartFen && recStartFen) {
-      loadFen(recStartFen, { keepRecording: true });
+      loadFen(recStartFen, { keepRecording: true, preserveReplay: true });
     } else {
       renderBoard();
     }
+    updateReplayControls();
   }
 
   function serializeMoveLine(headNode) {
@@ -562,14 +696,14 @@ export function createEditorBoard(container, options = {}) {
   }
 
   function syncTreeToAnswerBox() {
-    notifyAnswerChange();
+    notifyAnswerChange(recStartFen);
   }
 
   function selectTreeNode(node) {
     recSelectedNode = node;
     recFromSq = null;
     const targetFen = node ? node.fenAfter : recStartFen;
-    loadFen(targetFen, { keepRecording: true });
+    loadFen(targetFen, { keepRecording: true, preserveReplay: true });
     fenInputEl.value = recStartFen;
     nodeCommentInput.value = node && node.comment ? node.comment : '';
     renderMoveTree();
@@ -867,21 +1001,48 @@ export function createEditorBoard(container, options = {}) {
     if (recordTopTextEl) recordTopTextEl.innerHTML = recordTopDefaultHtml;
   }
 
+  function setEngineSolvingUi(solving) {
+    engineSolving = solving;
+    btnRecordMoves.classList.toggle('btn-active', solving);
+    btnRecordMoves.classList.toggle('btn-stop', solving);
+    btnRecordMoves.textContent = solving ? 'Stop Analysis' : 'Record Answer & Variations';
+    btnRecordMoves.title = solving ? 'Click again to stop Stockfish analysis' : 'Click pieces on board to record main line and variations';
+    btnRecordMoves.setAttribute('aria-pressed', solving ? 'true' : 'false');
+    if (btnStopRecord) btnStopRecord.textContent = solving ? 'Stop' : 'Done';
+  }
+
+  function stopEngineAnalysis() {
+    if (!engineSolving) return false;
+    if (engineAbortController) {
+      try {
+        engineAbortController.abort();
+      } catch {
+        /* ignore */
+      }
+    }
+    return true;
+  }
+
   async function runEngineAnalysis() {
     if (typeof opts.engineSolver !== 'function' || engineSolving) return;
     if (recordingMode) stopRecordingMoves(true);
-    engineSolving = true;
-    btnRecordMoves.classList.add('btn-active');
+    const runId = ++engineRunSeq;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    engineAbortController = controller;
+    setEngineSolvingUi(true);
     recordPanel.classList.add('active', 'engine-mode');
     if (recordTopTextEl) {
-      recordTopTextEl.innerHTML = '<b>Engine Analysis:</b> Stockfish is finding the best answer and variations for this position…';
+      recordTopTextEl.innerHTML = '<b>Engine Analysis:</b> Stockfish is finding the best answer and variations for this position. Press <b>Stop Analysis</b> again anytime to cancel.';
     }
     setEngineStatusText('Starting Stockfish engine…');
     notifyEngineStatus({ state: 'analysing' });
+    const startFen = buildCurrentFen();
 
     try {
-      const result = await opts.engineSolver(buildCurrentFen(), {
+      const result = await opts.engineSolver(startFen, {
+        signal: controller ? controller.signal : undefined,
         onProgress: (progress) => {
+          if (runId !== engineRunSeq) return;
           const bits = ['Analysing with Stockfish…'];
           if (progress && progress.depth) bits.push(`depth ${progress.depth}`);
           if (progress && progress.multipv) bits.push(`line ${progress.multipv}`);
@@ -889,13 +1050,14 @@ export function createEditorBoard(container, options = {}) {
           notifyEngineStatus({ state: 'analysing', ...(progress || {}) });
         },
       });
+      if (runId !== engineRunSeq) return;
+      if (controller && controller.signal.aborted) throw Object.assign(new Error('Analysis stopped.'), { name: 'AbortError' });
 
       const movetext = typeof result === 'string' ? result : (result && result.movetext) || '';
       const lines = result && Array.isArray(result.lines) ? result.lines : [];
       const depth = result && typeof result.depth === 'number' ? result.depth : null;
 
-      const analysedFen = buildCurrentFen();
-      engineResult = lines.length ? { fen: analysedFen, depth, lines } : null;
+      engineResult = lines.length ? { fen: startFen, depth, lines } : null;
       selectedEngineLines = new Set(lines.map((_, idx) => idx));
       const selectable = lines.some((line) => Array.isArray(line.sanMoves) && line.sanMoves.length > 0);
       engineAnswer = (selectable && computeEngineAnswerFromSelection()) || movetext;
@@ -906,41 +1068,71 @@ export function createEditorBoard(container, options = {}) {
         recordTopTextEl.innerHTML = '<b>Engine Answer Found:</b> Press <b>×</b> to delete any variation you do not need — the first remaining line becomes the main answer. Click Done to close.';
       }
       renderEngineLines(lines, { depth });
-      notifyAnswerChange();
+      notifyAnswerChange(startFen);
       notifyEngineStatus({ state: 'done', depth, lines });
     } catch (err) {
-      engineAnswer = null;
-      engineResult = null;
-      selectedEngineLines.clear();
-      moveTreeEl.innerHTML = '';
-      const span = document.createElement('span');
-      span.className = 'engine-status engine-status-error';
-      span.textContent = 'Engine analysis failed: ' + (err && err.message ? err.message : err);
-      moveTreeEl.appendChild(span);
-      notifyEngineStatus({ state: 'error', error: err });
-      notifyError('Engine analysis failed: ' + (err && err.message ? err.message : err));
+      if (runId !== engineRunSeq) return;
+      const aborted = (controller && controller.signal.aborted) || (err && (err.name === 'AbortError' || err.name === 'EngineCancelledError'));
+      if (aborted) {
+        if (recordTopTextEl) {
+          recordTopTextEl.innerHTML = '<b>Engine analysis stopped.</b> Press <b>Record Answer &amp; Variations</b> to start again.';
+        }
+        if (engineResult) {
+          renderEngineLines(engineResult.lines, { depth: engineResult.depth });
+        } else {
+          moveTreeEl.innerHTML = '';
+          const span = document.createElement('span');
+          span.className = 'engine-status';
+          span.textContent = 'Analysis stopped.';
+          moveTreeEl.appendChild(span);
+        }
+        notifyEngineStatus({ state: 'stopped', message: 'Analysis stopped' });
+      } else {
+        engineAnswer = null;
+        engineResult = null;
+        selectedEngineLines.clear();
+        moveTreeEl.innerHTML = '';
+        const span = document.createElement('span');
+        span.className = 'engine-status engine-status-error';
+        span.textContent = 'Engine analysis failed: ' + (err && err.message ? err.message : err);
+        moveTreeEl.appendChild(span);
+        notifyAnswerChange(startFen);
+        notifyEngineStatus({ state: 'error', error: err });
+        notifyError('Engine analysis failed: ' + (err && err.message ? err.message : err));
+      }
     } finally {
-      engineSolving = false;
-      btnRecordMoves.classList.remove('btn-active');
+      if (runId === engineRunSeq) {
+        engineAbortController = null;
+        setEngineSolvingUi(false);
+      }
     }
   }
 
   btnRecordMoves.addEventListener('click', () => {
     if (opts.engineSolver) {
+      if (engineSolving) {
+        stopEngineAnalysis();
+        return;
+      }
       runEngineAnalysis();
       return;
     }
     if (recordingMode) stopRecordingMoves(true);
     else startRecordingMoves();
   });
-  ref('stop-record').addEventListener('click', () => {
+  btnStopRecord.addEventListener('click', () => {
     if (recordingMode) {
       stopRecordingMoves(true);
       return;
     }
-    if (engineSolving) return;
+    if (engineSolving) {
+      stopEngineAnalysis();
+      return;
+    }
     closeEnginePanel();
   });
+  btnReplayBack.addEventListener('click', () => { stepReplay(-1); });
+  btnReplayForward.addEventListener('click', () => { stepReplay(1); });
 
   ref('apply-comment').addEventListener('click', () => {
     if (!recSelectedNode) return;
@@ -992,6 +1184,7 @@ export function createEditorBoard(container, options = {}) {
     chk.addEventListener('change', () => {
       if (recordingMode) stopRecordingMoves(true);
       castling = { K: cWK.checked, Q: cWQ.checked, k: cBK.checked, q: cBQ.checked };
+      markBoardEdited();
       fenInputEl.value = buildCurrentFen();
       notifyFenChange();
     });
@@ -1000,6 +1193,7 @@ export function createEditorBoard(container, options = {}) {
   selToPlay.addEventListener('change', () => {
     if (recordingMode) stopRecordingMoves(true);
     toPlay = selToPlay.value;
+    markBoardEdited();
     fenInputEl.value = buildCurrentFen();
     notifyFenChange();
   });
@@ -1062,35 +1256,48 @@ export function createEditorBoard(container, options = {}) {
     },
     isRecording: () => recordingMode,
     isSolving: () => engineSolving,
+    stopAnalysis: () => stopEngineAnalysis(),
     /** Requires internet (or options.Chess) the first time, to load chess.js. */
     startRecording: () => startRecordingMoves(),
     stopRecording: (restoreStartFen = true) => stopRecordingMoves(restoreStartFen),
     /** Set the answer movetext programmatically (e.g. from an external solver or when editing). */
     setAnswer(movetext) {
+      if (engineSolving) stopEngineAnalysis();
       engineAnswer = movetext == null ? '' : String(movetext);
       engineResult = null;
       selectedEngineLines.clear();
       recRootHead = null;
       recSelectedNode = null;
       recParentMap.clear();
+      const wasAtReplayMove = replayIndex > 0;
+      const baseFen = wasAtReplayMove ? (lastResetFen || replayBaseFen) : (replayBaseFen || lastResetFen || buildCurrentFen());
+      if (wasAtReplayMove && baseFen) loadFen(baseFen, { keepRecording: true, preserveReplay: true });
       renderMoveTree();
-      notifyAnswerChange();
+      notifyAnswerChange(baseFen);
       return engineAnswer;
     },
     /** Answer movetext (multi-variation PGN) recorded on the board or produced by the engine. */
     getAnswer: () => getAnswerText(),
     clearAnswer() {
+      if (engineSolving) stopEngineAnalysis();
       engineAnswer = null;
       engineResult = null;
       selectedEngineLines.clear();
       recRootHead = null;
       recSelectedNode = null;
       recParentMap.clear();
+      const wasAtReplayMove = replayIndex > 0;
+      const baseFen = wasAtReplayMove ? (lastResetFen || replayBaseFen) : (replayBaseFen || lastResetFen || buildCurrentFen());
+      if (wasAtReplayMove && baseFen) loadFen(baseFen, { keepRecording: true, preserveReplay: true });
       closeEnginePanel();
       renderMoveTree();
-      notifyAnswerChange();
+      notifyAnswerChange(baseFen);
     },
     destroy() {
+      if (engineSolving) {
+        engineRunSeq += 1;
+        stopEngineAnalysis();
+      }
       root.classList.remove('editor-board', 'eb-no-recorder', 'eb-theme-dark');
       root.innerHTML = '';
     },

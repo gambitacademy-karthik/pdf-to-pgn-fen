@@ -1,5 +1,3 @@
-import { useState } from 'react'
-
 export default function SupabaseUploadBox({
   categories,
   categoryChoice,
@@ -26,28 +24,21 @@ export default function SupabaseUploadBox({
   onTrainingOpeningNameChange,
   trainingSide,
   onTrainingSideChange,
-  positionSide,
   trainingLevel,
   onTrainingLevelChange,
   trainingDescription,
   onTrainingDescriptionChange,
   trainingTags,
   onTrainingTagsChange,
-  onSaveToSupabase,
+  onUploadAll,
   busy,
   message,
-  canSave,
-  staffAuth,
+  puzzleCount,
   categoryError,
   trainingTypesError,
-  onStaffLogin,
-  onStaffLogout,
 }) {
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [authBusy, setAuthBusy] = useState(false)
-  const [authMessage, setAuthMessage] = useState('')
   const showNewCategoryInput = categoryChoice === '__new__'
+  const hasPuzzles = puzzleCount > 0
   const destinations = {
     puzzles: { label: 'Puzzle Admin', table: 'puzzles' },
     studies: { label: 'Studies Admin', table: 'studies' },
@@ -59,115 +50,34 @@ export default function SupabaseUploadBox({
     !studyTitlesError &&
     (studyTitleChoice === '__new__' ? !!studyNewTitle.trim() : !!studyTitleChoice)
   )
-
-  async function handleSignIn(event) {
-    event.preventDefault()
-    setAuthBusy(true)
-    setAuthMessage('')
-    try {
-      await onStaffLogin(email, password)
-      setPassword('')
-    } catch (error) {
-      console.error('PDF tool staff sign-in failed', error)
-      setAuthMessage(error.message || 'Unable to sign in as staff.')
-    } finally {
-      setAuthBusy(false)
-    }
-  }
-
-  async function handleSignOut() {
-    setAuthMessage('')
-    try {
-      await onStaffLogout()
-    } catch (error) {
-      console.error('Unable to sign out of the PDF tool', error)
-      setAuthMessage(error.message || 'Unable to sign out.')
-    }
-  }
+  const uploadLabel = busy
+    ? 'Uploading to Supabase…'
+    : `☁ Upload All PGN to ${selectedDestination.label}`
 
   return (
     <section className="card supabase-card">
       <div className="card-header">
         <h2 className="card-title">
-          <span>☁ Save to Supabase</span>
+          <span>☁ Upload All PGN to Supabase</span>
           <span className="brand-badge portal-badge">Admin Tools</span>
         </h2>
-        <div className="staff-chip" title="Supabase verifies staff access">
+        <div className="staff-chip" title="Personal admin uploader">
           <span className="staff-dot" />
-          <span className="staff-email" aria-live="polite">
-            {staffAuth.loading
-              ? 'Checking staff access…'
-              : staffAuth.authorized
-                ? staffAuth.user?.email || 'Staff access verified'
-                : staffAuth.user
-                  ? 'Staff access required'
-                  : 'Staff sign-in required'}
-          </span>
+          <span className="staff-email" aria-live="polite">No login required</span>
         </div>
       </div>
 
       <div className="supabase-body">
-        {staffAuth.authorized ? (
-          <div className="staff-login-row">
-            <p className="staff-login-hint">
-              Signed in with a verified Coach Portal staff account. Supabase row-level security also restricts puzzle changes to staff.
-            </p>
-            <button className="btn btn-sm" type="button" onClick={handleSignOut}>
-              Sign out
-            </button>
-          </div>
-        ) : (
-          <form className="staff-login" onSubmit={handleSignIn}>
-            <p className="staff-login-hint">
-              Sign in with an existing Coach Portal staff account to load categories and enable Supabase saving.
-            </p>
-            <div className="staff-login-row">
-              <input
-                aria-label="Staff email"
-                autoComplete="username"
-                className="text-input"
-                disabled={staffAuth.loading || authBusy}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="Staff email"
-                required
-                type="email"
-                value={email}
-              />
-              <input
-                aria-label="Staff password"
-                autoComplete="current-password"
-                className="text-input"
-                disabled={staffAuth.loading || authBusy}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder="Password"
-                required
-                type="password"
-                value={password}
-              />
-              <button className="btn btn-primary" disabled={staffAuth.loading || authBusy} type="submit">
-                {authBusy ? 'Verifying staff…' : 'Sign in as staff'}
-              </button>
-              {staffAuth.user && (
-                <button className="btn btn-sm" disabled={authBusy} onClick={handleSignOut} type="button">
-                  Sign out
-                </button>
-              )}
-            </div>
-          </form>
-        )}
+        <p className="staff-login-hint">
+          Personal admin uploader — compile every puzzle first, then upload the whole PGN collection here in one click. No sign-in needed. Destination lists are re-fetched live from Supabase after every upload.
+        </p>
 
-        {(authMessage || staffAuth.error) && (
-          <div className="inline-notice err" role="alert">
-            {authMessage || staffAuth.error}
-          </div>
-        )}
-
-        {categoryError && staffAuth.authorized && destination === 'puzzles' && (
+        {categoryError && destination === 'puzzles' && (
           <div className="inline-notice warn" role="status">
             Could not load puzzle categories: {categoryError}
           </div>
         )}
-        {trainingTypesError && staffAuth.authorized && destination === 'training' && (
+        {trainingTypesError && destination === 'training' && (
           <div className="inline-notice warn" role="status">
             Could not load training modules: {trainingTypesError}
           </div>
@@ -178,7 +88,7 @@ export default function SupabaseUploadBox({
             <label className="field-label" htmlFor="supabaseDestination">Destination</label>
             <select
               className="to-play-select"
-              disabled={!staffAuth.authorized}
+              disabled={busy}
               id="supabaseDestination"
               onChange={(event) => onDestinationChange(event.target.value)}
               value={destination}
@@ -198,7 +108,7 @@ export default function SupabaseUploadBox({
               <span className="brand-badge multi-badge">Supabase</span>
             </div>
             <div className="field-hint">
-              Writes use your verified Coach Portal account and the existing Supabase staff policies.
+              Uploads directly through the secure uploader functions for this private admin tool.
             </div>
           </div>
 
@@ -207,7 +117,7 @@ export default function SupabaseUploadBox({
               <label className="field-label" htmlFor="supabaseCategory">Category / Chapter</label>
               <select
                 className="to-play-select"
-                disabled={!staffAuth.authorized}
+                disabled={busy}
                 id="supabaseCategory"
                 value={categoryChoice}
                 onChange={(event) => onCategoryChoice(event.target.value)}
@@ -220,7 +130,7 @@ export default function SupabaseUploadBox({
               {showNewCategoryInput && (
                 <input
                   className="text-input category-new-input"
-                  disabled={!staffAuth.authorized}
+                  disabled={busy}
                   onChange={(event) => onNewCategoryChange(event.target.value)}
                   placeholder="New category / chapter name"
                   type="text"
@@ -228,7 +138,7 @@ export default function SupabaseUploadBox({
                 />
               )}
               <div className="field-hint">
-                Saves the compiled PGN to <code>puzzles</code>. A matching title and category is appended to its existing collection.
+                Uploads every compiled PGN to <code>puzzles</code>. A matching title and category is appended to its existing collection.
               </div>
             </div>
           )}
@@ -238,7 +148,7 @@ export default function SupabaseUploadBox({
               <label className="field-label" htmlFor="studyLevel">Study level</label>
               <select
                 className="to-play-select"
-                disabled={!staffAuth.authorized}
+                disabled={busy}
                 id="studyLevel"
                 onChange={(event) => onStudyLevelChange(event.target.value)}
                 value={studyLevel}
@@ -250,7 +160,7 @@ export default function SupabaseUploadBox({
               <label className="field-label" htmlFor="studyTitleChoice">Study title</label>
               <select
                 className="to-play-select"
-                disabled={!staffAuth.authorized || studyTitlesLoading || !!studyTitlesError}
+                disabled={busy || studyTitlesLoading || !!studyTitlesError}
                 id="studyTitleChoice"
                 onChange={(event) => onStudyTitleChoiceChange(event.target.value)}
                 value={studyTitleChoice}
@@ -267,7 +177,7 @@ export default function SupabaseUploadBox({
                 <input
                   aria-label="New study title"
                   className="text-input category-new-input"
-                  disabled={!staffAuth.authorized}
+                  disabled={busy}
                   id="studyNewTitle"
                   onChange={(event) => onStudyNewTitleChange(event.target.value)}
                   placeholder="New study title"
@@ -275,7 +185,7 @@ export default function SupabaseUploadBox({
                   value={studyNewTitle}
                 />
               )}
-              {studyTitlesError && staffAuth.authorized && (
+              {studyTitlesError && (
                 <div className="inline-notice warn" role="status">
                   Could not load study titles: {studyTitlesError}
                 </div>
@@ -283,7 +193,7 @@ export default function SupabaseUploadBox({
               <label className="field-label" htmlFor="studyTips">Study tips (optional)</label>
               <input
                 className="text-input"
-                disabled={!staffAuth.authorized}
+                disabled={busy}
                 id="studyTips"
                 onChange={(event) => onStudyTipsChange(event.target.value)}
                 placeholder="Tips for this position"
@@ -301,7 +211,7 @@ export default function SupabaseUploadBox({
               <label className="field-label" htmlFor="trainingType">Training module</label>
               <select
                 className="to-play-select"
-                disabled={!staffAuth.authorized}
+                disabled={busy}
                 id="trainingType"
                 onChange={(event) => onTrainingTypeChange(event.target.value)}
                 value={trainingType}
@@ -311,7 +221,7 @@ export default function SupabaseUploadBox({
               <label className="field-label" htmlFor="trainingOpeningName">Chapter / topic</label>
               <input
                 className="text-input"
-                disabled={!staffAuth.authorized}
+                disabled={busy}
                 id="trainingOpeningName"
                 onChange={(event) => onTrainingOpeningNameChange(event.target.value)}
                 placeholder="General Topics"
@@ -321,19 +231,19 @@ export default function SupabaseUploadBox({
               <label className="field-label" htmlFor="trainingSide">Side</label>
               <select
                 className="to-play-select"
-                disabled={!staffAuth.authorized}
+                disabled={busy}
                 id="trainingSide"
                 onChange={(event) => onTrainingSideChange(event.target.value)}
                 value={trainingSide}
               >
-                <option value="auto">To move ({positionSide})</option>
+                <option value="auto">Auto (side to move)</option>
                 <option value="White">White</option>
                 <option value="Black">Black</option>
               </select>
               <label className="field-label" htmlFor="trainingLevel">Training level</label>
               <select
                 className="to-play-select"
-                disabled={!staffAuth.authorized}
+                disabled={busy}
                 id="trainingLevel"
                 onChange={(event) => onTrainingLevelChange(event.target.value)}
                 value={trainingLevel}
@@ -345,7 +255,7 @@ export default function SupabaseUploadBox({
               <label className="field-label" htmlFor="trainingDescription">Description (optional)</label>
               <textarea
                 className="answer-textarea"
-                disabled={!staffAuth.authorized}
+                disabled={busy}
                 id="trainingDescription"
                 onChange={(event) => onTrainingDescriptionChange(event.target.value)}
                 rows={2}
@@ -354,7 +264,7 @@ export default function SupabaseUploadBox({
               <label className="field-label" htmlFor="trainingTags">Tags (optional)</label>
               <input
                 className="text-input"
-                disabled={!staffAuth.authorized}
+                disabled={busy}
                 id="trainingTags"
                 onChange={(event) => onTrainingTagsChange(event.target.value)}
                 placeholder="Comma-separated tags"
@@ -362,7 +272,7 @@ export default function SupabaseUploadBox({
                 value={trainingTags}
               />
               <div className="field-hint">
-                Saves the position to <code>opening_studies</code>; the title above is used as the line title.
+                Uploads every compiled position to <code>opening_studies</code>; the title above is used as the line title.
               </div>
             </div>
           )}
@@ -370,17 +280,18 @@ export default function SupabaseUploadBox({
 
         <div className="save-actions-row">
           <span className="field-hint" style={{ flex: 1 }}>
-            {staffAuth.authorized
-              ? 'Only verified staff can save to Supabase. Local FEN and PGN downloads remain available without sign-in.'
-              : 'Sign in as staff to enable Supabase saving. Local FEN and PGN downloads remain available without sign-in.'}
+            {hasPuzzles
+              ? `Ready to upload all ${puzzleCount} compiled puzzle${puzzleCount === 1 ? '' : 's'} from the PGN collection above to ${selectedDestination.label} in one go.`
+              : 'No compiled puzzles yet. Add puzzles to the PGN collection above — then upload all of them here in one click.'}
           </span>
           <button
             className="btn btn-success supabase-save-btn"
             type="button"
-            onClick={onSaveToSupabase}
-            disabled={busy || !canSave || !staffAuth.authorized || !studyReady}
+            onClick={onUploadAll}
+            disabled={busy || !hasPuzzles || !studyReady}
+            title={!hasPuzzles ? 'Compile puzzles into the PGN collection first' : undefined}
           >
-            {busy ? 'Saving to Supabase…' : `☁ Save to ${selectedDestination.label}`}
+            {uploadLabel}
           </button>
         </div>
 

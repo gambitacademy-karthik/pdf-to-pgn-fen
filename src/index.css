@@ -557,6 +557,7 @@ code {
 .engine-strip-state { font-weight: 600; color: #94a3b8; }
 .engine-strip-state.analysing { color: #a5b4fc; }
 .engine-strip-state.done { color: #6ee7b7; }
+.engine-strip-state.stopped { color: #fcd34d; }
 .engine-strip-state.error { color: #fca5a5; }
 
 /* ---------- Save puzzle panel ---------- */
@@ -693,7 +694,7 @@ code {
 
 .supabase-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 420px));
   gap: 14px;
 }
 
@@ -767,6 +768,7 @@ code {
 }
 .puzzle-item:hover { border-color: #334155; background: #0d1526; }
 .puzzle-item.editing { border-color: #6366f1; box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25); }
+.puzzle-item.duplicate { border-color: #f59e0b; background: rgba(120, 53, 15, 0.22); box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25); }
 
 .puzzle-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
 
@@ -795,6 +797,14 @@ code {
   color: #fcd34d;
   background: rgba(251, 191, 36, 0.12);
   border-color: rgba(251, 191, 36, 0.3);
+}
+
+.brand-badge.dup-badge {
+  font-size: 10px;
+  padding: 1px 7px;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.45);
 }
 
 .puzzle-fen-sub {
