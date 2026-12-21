@@ -29,11 +29,19 @@ export default function SavePuzzlePanel({
       <div className="card-header">
         <h2 className="card-title">Save Puzzle &amp; Multi-Variation Answer to PGN</h2>
         <div className="toolbar-group" style={{ flexWrap: 'wrap' }}>
-          <button className="btn btn-sm" id="btnCopyFen" type="button" onClick={onCopyFen}>
-            {copiedFen ? 'Copied!' : 'Copy FEN'}
-          </button>
-          <button className="btn btn-sm btn-success" id="btnDownloadFen" type="button" onClick={onDownloadFen}>
-            Download FEN
+          {editingIndex >= 0 && (
+            <button className="btn btn-sm" id="btnCancelEdit" type="button" onClick={onCancelEdit}>
+              Cancel Edit
+            </button>
+          )}
+          <button
+            className="btn btn-sm btn-success"
+            id="btnSavePuzzle"
+            type="button"
+            disabled={disabledSave}
+            onClick={onSaveLocal}
+          >
+            {editingIndex >= 0 ? `Update Puzzle #${editingIndex + 1}` : '+ Save Puzzle to PGN'}
           </button>
         </div>
       </div>
@@ -111,19 +119,11 @@ export default function SavePuzzlePanel({
           </label>
 
           <div className="toolbar-group">
-            {editingIndex >= 0 && (
-              <button className="btn" id="btnCancelEdit" type="button" onClick={onCancelEdit}>
-                Cancel Edit
-              </button>
-            )}
-            <button
-              className="btn btn-success"
-              id="btnSavePuzzle"
-              type="button"
-              disabled={disabledSave}
-              onClick={onSaveLocal}
-            >
-              {editingIndex >= 0 ? `Update Puzzle #${editingIndex + 1}` : '+ Save Puzzle to PGN'}
+            <button className="btn" id="btnCopyFen" type="button" onClick={onCopyFen}>
+              {copiedFen ? 'Copied!' : 'Copy FEN'}
+            </button>
+            <button className="btn btn-success" id="btnDownloadFen" type="button" onClick={onDownloadFen}>
+              Download FEN
             </button>
           </div>
         </div>
