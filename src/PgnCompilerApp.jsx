@@ -11,23 +11,7 @@ import {
 } from './lib/pgnCompiler.js'
 
 const DEFAULT_CHAPTER_NAME = 'Knight fork or Double Attack'
-const CHAPTER_PRESETS = [
-  'Knight fork or Double Attack',
-  'The Skewer',
-  'Pin & Absolute Pin',
-  'Discovered Attack',
-  'Back rank Checkmate',
-  'Annihilation',
-  'Blockade',
-  'Clearance',
-  'Decoying Checkmate',
-  'Decoying Haunting',
-  'Deflection Checkmate',
-  'Interception',
-  'Invasion',
-  'Stalemate',
-  'Theoretical Draw',
-]
+const CHAPTER_LEVELS = ['1', '2', '3']
 
 export default function PgnCompilerApp() {
   const [files, setFiles] = useState([])
@@ -41,12 +25,26 @@ export default function PgnCompilerApp() {
   const [loading, setLoading] = useState(false)
   const [status, setStatus] = useState(null)
   const [copied, setCopied] = useState(false)
+  const [addingChapter, setAddingChapter] = useState(false)
+  const [newChapterName, setNewChapterName] = useState('')
+  const [chapterBusy, setChapterBusy] = useState(false)
+  const [chapterNotice, setChapterNotice] = useState(null)
 
   const folderInputRef = useRef(null)
   const fileInputRef = useRef(null)
   const fileIdsRef = useRef(new Set())
   const uploader = useSupabaseUploader()
   const clearUploadMessage = uploader.clearMessage
+  const { createStudyTitle } = uploader
+  const {
+    studyLevel,
+    onStudyLevelChange,
+    studyTitles,
+    studyTitlesLoading,
+    studyTitlesError,
+    onStudyTitleChoiceChange,
+    onStudyNewTitleChange,
+  } = uploader.boxProps
 
   useEffect(() => {
     const input = folderInputRef.current
@@ -65,6 +63,11 @@ export default function PgnCompilerApp() {
 
   const { entries, errors } = useMemo(() => compilePgnFiles(files, compilerOptions), [files, compilerOptions])
   const compiledPgn = useMemo(() => formatCompiledPgn(entries), [entries])
+  const chapterSelectValue = useMemo(() => {
+    const wanted = chapterName.trim().toLowerCase()
+    if (!wanted) return ''
+    return studyTitles.find((title) => title.toLowerCase() === wanted) || ''
+  }, [chapterName, studyTitles])
 
   useEffect(() => {
     clearUploadMessage()
@@ -165,7 +168,6 @@ export default function PgnCompilerApp() {
     if (folderInputRef.current) folderInputRef.current.value = ''
     setStatus(null)
     setCopied(false)
-    clearUploadMessage()
   }
 
   const handleRemoveFile = (id) => {
@@ -184,10 +186,66 @@ export default function PgnCompilerApp() {
     if (value.trim()) setOutputFileName(`${value.trim()}.pgn`)
   }
 
-  const handlePresetChange = (value) => {
+  const handleChapterSelect = (value) => {
+    if (value === '__new__') {
+      setAddingChapter(true)
+      setNewChapterName('')
+      setChapterNotice(null)
+      return
+    }
+    setAddingChapter(false)
+    setNewChapterName('')
+    setChapterNotice(null)
     if (!value) return
     setChapterName(value)
     setOutputFileName(`${value}.pgn`)
+    onStudyTitleChoiceChange(value)
+    onStudyNewTitleChange('')
+  }
+
+  const handleChapterLevelChange = (value) => {
+    setAddingChapter(false)
+    setNewChapterName('')
+    setChapterNotice(null)
+    onStudyLevelChange(value)
+  }
+
+  const handleCancelNewChapter = () => {
+    setAddingChapter(false)
+    setNewChapterName('')
+    setChapterNotice(null)
+  }
+
+  const handleCreateChapter = async (event) => {
+    event.preventDefault()
+    if (chapterBusy) return
+    if (!newChapterName.trim()) {
+      setChapterNotice({ type: 'warn', text: 'Type the new chapter / title name first.' })
+      return
+    }
+    setChapterBusy(true)
+    setChapterNotice(null)
+    try {
+      const result = await createStudyTitle(newChapterName)
+      setChapterName(result.title)
+      setOutputFileName(`${result.title}.pgn`)
+      setAddingChapter(false)
+      setNewChapterName('')
+      const levelLabel = `Studies/Level ${result.level}`
+      setChapterNotice({
+        type: 'ok',
+        text: result.action === 'exists'
+          ? `"${result.title}" already exists in ${levelLabel} — selected it live from Supabase.`
+          : `Created "${result.title}" in ${levelLabel}${result.chapterNumber ? ` (chapter #${result.chapterNumber})` : ''} — synced live with Supabase.`,
+      })
+    } catch (error) {
+      setChapterNotice({
+        type: 'err',
+        text: `Could not create chapter in Supabase: ${(error && error.message) || error}`,
+      })
+    } finally {
+      setChapterBusy(false)
+    }
   }
 
   const handleCopy = async () => {
@@ -314,14 +372,25 @@ export default function PgnCompilerApp() {
                   Loaded Files Queue
                   <span className="brand-badge count-badge">{files.length}</span>
                 </h2>
-                <button
-                  className="btn btn-sm"
-                  type="button"
-                  onClick={handleNaturalSort}
-                  disabled={!files.length}
-                >
-                  ↓ Natural Sort (1, 2, 3…)
-                </button>
+                <div className="compiler-queue-actions">
+                  <button
+                    className="btn btn-sm"
+                    type="button"
+                    onClick={handleNaturalSort}
+                    disabled={!files.length}
+                  >
+                    ↓ Natural Sort (1, 2, 3…)
+                  </button>
+                  <button
+                    className="btn btn-sm btn-danger"
+                    type="button"
+                    onClick={handleClearAll}
+                    disabled={!files.length}
+                    title="Remove all loaded PGN files from the Loaded Files Queue"
+                  >
+                    Clear All
+                  </button>
+                </div>
               </div>
               <div className="compiler-queue-body">
                 <div className="compiler-queue-list">
@@ -402,7 +471,7 @@ export default function PgnCompilerApp() {
 
                 <div className="field-group">
                   <label className="field-label" htmlFor="compilerChapterName">Chapter Name</label>
-                  <div className="compiler-inline-row">
+                  <div className="compiler-chapter-row">
                     <input
                       className="text-input"
                       id="compilerChapterName"
@@ -411,16 +480,81 @@ export default function PgnCompilerApp() {
                       onChange={(event) => handleChapterNameChange(event.target.value)}
                     />
                     <select
-                      className="to-play-select"
-                      aria-label="Select standard chapter"
-                      value={CHAPTER_PRESETS.includes(chapterName) ? chapterName : ''}
-                      onChange={(event) => handlePresetChange(event.target.value)}
+                      className="to-play-select compiler-level-select"
+                      aria-label="Study level for chapters"
+                      title="Study level — chapter titles load live from Supabase for this level"
+                      value={studyLevel}
+                      onChange={(event) => handleChapterLevelChange(event.target.value)}
                     >
-                      <option value="">⚡ Select Standard Chapter…</option>
-                      {CHAPTER_PRESETS.map((preset) => (
-                        <option key={preset} value={preset}>{preset}</option>
+                      {CHAPTER_LEVELS.map((level) => (
+                        <option key={level} value={level}>Level {level}</option>
                       ))}
                     </select>
+                    <select
+                      className="to-play-select compiler-chapter-select"
+                      aria-label="Select standard chapter"
+                      value={addingChapter ? '__new__' : chapterSelectValue}
+                      onChange={(event) => handleChapterSelect(event.target.value)}
+                    >
+                      <option value="">
+                        {studyTitlesLoading
+                          ? 'Loading chapters from Supabase…'
+                          : studyTitles.length
+                            ? '⚡ Select Standard Chapter…'
+                            : 'No chapters at this level yet'}
+                      </option>
+                      {studyTitles.map((title) => (
+                        <option key={title} value={title}>{title}</option>
+                      ))}
+                      <option value="__new__">+ Add a new chapter / title…</option>
+                    </select>
+                  </div>
+
+                  {addingChapter && (
+                    <form className="compiler-new-chapter" onSubmit={handleCreateChapter}>
+                      <input
+                        className="text-input"
+                        id="compilerNewChapterName"
+                        type="text"
+                        autoFocus
+                        disabled={chapterBusy}
+                        aria-label="New chapter / title name"
+                        placeholder={`New chapter / title for Studies/Level ${studyLevel}`}
+                        value={newChapterName}
+                        onChange={(event) => setNewChapterName(event.target.value)}
+                      />
+                      <button
+                        className="btn btn-primary btn-sm"
+                        type="submit"
+                        disabled={chapterBusy || !newChapterName.trim()}
+                      >
+                        {chapterBusy ? 'Adding…' : '+ Add Title'}
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        type="button"
+                        disabled={chapterBusy}
+                        onClick={handleCancelNewChapter}
+                      >
+                        Cancel
+                      </button>
+                    </form>
+                  )}
+
+                  {studyTitlesError && (
+                    <div className="inline-notice warn" role="status">
+                      Could not load chapters live from Supabase: {studyTitlesError}
+                    </div>
+                  )}
+                  {chapterNotice && (
+                    <div className={`inline-notice ${chapterNotice.type || 'info'}`} role="status">
+                      {chapterNotice.text}
+                    </div>
+                  )}
+                  <div className="field-hint">
+                    {studyTitlesLoading
+                      ? `Loading chapter titles live from Supabase · Studies/Level ${studyLevel}…`
+                      : `${studyTitles.length} chapter title${studyTitles.length === 1 ? '' : 's'} loaded live from Supabase · Studies/Level ${studyLevel}. New chapters are created in Supabase immediately and appear here in real time.`}
                   </div>
                 </div>
 

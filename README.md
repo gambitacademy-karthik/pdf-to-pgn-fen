@@ -20,6 +20,8 @@ Standalone PDF to FEN and PGN puzzle compiler for Gambit Chess Academy.
 - Separate PGN Compiler page (`/pgn-compiler.html`, linked from **PGN Compiler** in the top bar):
   - Use **Choose Folder** to load every `.pgn` and `.txt` file in a folder and its subfolders, or browse/drop individual files. Files are sorted naturally (`1, 2, 3…`) and a single file may contain multiple games.
   - Output is normalized to the same PDF-to-FEN format used above: `Event, Site, Date, Round, White, Black, Result, PlyCount, Setup, FEN` tag order, `[Setup "1"]`, comments/annotations cleaned, optional variation stripping, and standard movetext terminators. A missing FEN uses the standard starting position.
+  - **Clear All** in the **Loaded Files Queue** removes only the loaded `.pgn`/`.txt` files (the compiled preview empties as a result); chapter name, study level, output file name and format checkboxes are kept.
+  - The **Select Standard Chapter** dropdown lists `studies` titles live from Supabase for the chosen **Study level** (Level 1/2/3), refreshed on focus and every 15 seconds while the page is visible. Choose **+ Add a new chapter / title…** to create a new chapter immediately: it is saved to Supabase as an empty `studies` row for that level (next chapter number) and selected for both the chapter name and the Studies Admin upload.
   - The same **Upload All PGN to Supabase** panel (Puzzle Admin, Studies Admin, Training Admin) is available below the compiled PGN preview.
 
 ## Supabase setup
@@ -27,6 +29,8 @@ Standalone PDF to FEN and PGN puzzle compiler for Gambit Chess Academy.
 Apply `supabase/migrations/20261221000000_pdf_to_pgn_fen_anonymous_restore.sql` in Supabase SQL Editor (or execute it with the Supabase CLI). It disables the staff gate added in `20261220000000_pdf_to_pgn_fen_staff_import.sql` and re-grants the scoped `portal_pdf_*` read/import functions to `anon`, so the uploader works without signing in (same permissions as `20261219220000_pdf_to_pgn_fen_anonymous_import.sql`).
 
 Note: if only the staff-only migration has been applied, the uploader will fail with `permission denied for function portal_pdf_*` until the anonymous-restore migration is applied.
+
+Also apply `supabase/migrations/20261223000000_pdf_to_study_title_create.sql`. It adds `portal_pdf_create_study_title(p_level, p_title)` (granted to `anon` and `authenticated`), which the PGN Compiler uses for **+ Add a new chapter / title…**: it inserts an empty `studies` row (`Studies/Level N`, next `chapter_number`) or returns the existing title when the chapter already exists. Until this migration is applied, creating a chapter shows a "Could not create chapter in Supabase" notice in the Chapter card.
 
 ## Local development
 

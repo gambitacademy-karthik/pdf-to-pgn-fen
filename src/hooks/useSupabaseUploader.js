@@ -4,6 +4,7 @@ import { formatSinglePgn, formatStudyPgn } from '../lib/pgn.js'
 
 const DEFAULT_CATEGORIES = ['Problembase', 'Mate in one', 'Mate in two', 'Mate in three']
 const DEFAULT_TRAINING_TYPES = ['Openings', 'Middle game training', 'Endgame training']
+const STUDY_TITLES_REFRESH_MS = 15000
 
 function getNextStudyNumber(pgnText) {
   const text = String(pgnText || '')
@@ -19,6 +20,7 @@ function getNextStudyNumber(pgnText) {
 
 export function useSupabaseUploader() {
   const studyTitlesRequestIdRef = useRef(0)
+  const studyTitlesBusyRef = useRef(false)
   const studyLevelRef = useRef('1')
 
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES)
@@ -93,10 +95,15 @@ export function useSupabaseUploader() {
     }
   }, [])
 
-  const loadStudyTitles = useCallback(async (level) => {
+  const loadStudyTitles = useCallback(async (level, options = {}) => {
+    const silent = !!options.silent
+    if (silent && studyTitlesBusyRef.current) return false
     const requestId = ++studyTitlesRequestIdRef.current
-    setStudyTitlesLoading(true)
-    setStudyTitlesError('')
+    studyTitlesBusyRef.current = true
+    if (!silent) {
+      setStudyTitlesLoading(true)
+      setStudyTitlesError('')
+    }
 
     try {
       const { data, error } = await supabase.rpc('portal_pdf_study_titles', { p_level: Number(level) })
@@ -113,6 +120,7 @@ export function useSupabaseUploader() {
 
       const titles = [...titlesByKey.values()]
       setStudyTitles(titles)
+      setStudyTitlesError('')
       setStudyTitleChoice((prev) => {
         if (prev === '__new__') return prev
         return titles.find((title) => title.toLowerCase() === prev.toLowerCase()) || ''
@@ -120,13 +128,20 @@ export function useSupabaseUploader() {
       return true
     } catch (error) {
       if (requestId !== studyTitlesRequestIdRef.current) return false
+      if (silent) {
+        console.warn('Could not refresh study titles from Supabase', error)
+        return false
+      }
       console.error('Could not load study titles', error)
       setStudyTitles([])
       setStudyTitleChoice('')
       setStudyTitlesError(error.message || 'Unable to load study titles.')
       return false
     } finally {
-      if (requestId === studyTitlesRequestIdRef.current) setStudyTitlesLoading(false)
+      if (requestId === studyTitlesRequestIdRef.current) {
+        studyTitlesBusyRef.current = false
+        if (!silent) setStudyTitlesLoading(false)
+      }
     }
   }, [])
 
@@ -142,8 +157,22 @@ export function useSupabaseUploader() {
       void loadTrainingTypes()
       void loadStudyTitles(studyLevelRef.current)
     }, 0)
+
+    // Keep study chapter titles live: refresh on focus/visibility and poll Supabase
+    // while visible so titles added anywhere (portal, SQL editor, another tab) appear here.
+    const refreshStudyTitles = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      void loadStudyTitles(studyLevelRef.current, { silent: true })
+    }
+    const pollTimer = window.setInterval(refreshStudyTitles, STUDY_TITLES_REFRESH_MS)
+    window.addEventListener('focus', refreshStudyTitles)
+    document.addEventListener('visibilitychange', refreshStudyTitles)
+
     return () => {
       window.clearTimeout(timer)
+      window.clearInterval(pollTimer)
+      window.removeEventListener('focus', refreshStudyTitles)
+      document.removeEventListener('visibilitychange', refreshStudyTitles)
       studyTitlesRequestIdRef.current += 1
     }
   }, [loadCategories, loadStudyTitles, loadTrainingTypes])
@@ -160,6 +189,30 @@ export function useSupabaseUploader() {
     setStudyTitleChoice('')
     setStudyNewTitle('')
     void loadStudyTitles(value)
+  }, [loadStudyTitles])
+
+  const createStudyTitle = useCallback(async (rawTitle) => {
+    const title = String(rawTitle || '').replace(/\s+/g, ' ').trim()
+    if (!title) throw new Error('Enter a name for the new chapter first.')
+
+    const level = Number(studyLevelRef.current) || 1
+    const { data, error } = await supabase.rpc('portal_pdf_create_study_title', {
+      p_level: level,
+      p_title: title,
+    })
+    if (error) throw error
+
+    const savedTitle = String((data && data.title) || title).replace(/\s+/g, ' ').trim() || title
+    setStudyNewTitle('')
+    await loadStudyTitles(level)
+    setStudyTitleChoice(savedTitle)
+
+    return {
+      action: (data && data.action) || 'created',
+      title: savedTitle,
+      level: Number((data && data.level) || level),
+      chapterNumber: data && data.chapter_number != null ? Number(data.chapter_number) : null,
+    }
   }, [loadStudyTitles])
 
   const uploadEntries = useCallback(async (inputEntries) => {
@@ -386,5 +439,6 @@ export function useSupabaseUploader() {
     message: supabaseMsg,
     uploadEntries,
     clearMessage,
+    createStudyTitle,
   }
 }

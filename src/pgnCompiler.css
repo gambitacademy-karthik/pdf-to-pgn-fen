@@ -65,6 +65,7 @@
 .compiler-pick-btn { padding: 8px 16px; }
 
 .compiler-queue-body { padding: 12px 14px 14px; }
+.compiler-queue-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .compiler-queue-list {
   display: flex;
   flex-direction: column;
@@ -154,9 +155,22 @@
 @media (max-width: 620px) {
   .compiler-field-grid { grid-template-columns: 1fr; }
 }
-.compiler-inline-row { display: flex; gap: 8px; align-items: stretch; }
-.compiler-inline-row .text-input { flex: 1; }
-.compiler-inline-row .to-play-select { width: auto; max-width: 46%; }
+.compiler-chapter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: stretch;
+}
+.compiler-chapter-row .text-input { flex: 1 1 170px; }
+.compiler-chapter-row .compiler-level-select { flex: 0 0 auto; width: auto; }
+.compiler-chapter-row .compiler-chapter-select { flex: 1 1 220px; min-width: 0; }
+.compiler-new-chapter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.compiler-new-chapter .text-input { flex: 1 1 210px; }
 .compiler-checks {
   display: flex;
   flex-wrap: wrap;
@@ -195,6 +209,6 @@
 @media (max-width: 680px) {
   .compiler-settings-body,
   .compiler-preview-body { padding: 12px 14px 14px; }
-  .compiler-inline-row { flex-direction: column; }
-  .compiler-inline-row .to-play-select { width: 100%; max-width: none; }
+  .compiler-chapter-row { flex-direction: column; }
+  .compiler-chapter-row .compiler-level-select { width: 100%; }
 }
