@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Chess } from 'chess.js'
 import TopBar from './components/TopBar.jsx'
 import PdfReaderPanel from './components/PdfReaderPanel.jsx'
@@ -10,22 +10,19 @@ import { createEditorBoard, EMPTY_FEN } from '../Shared Libraries/editor-board/e
 import '../Shared Libraries/editor-board/editor-board.css'
 import { initPdfTool } from './lib/pdfTool.js'
 import { analyzePosition, DEFAULT_ENGINE_DEPTH, DEFAULT_ENGINE_MULTIPV, ENGINE_NAME } from './lib/engine.js'
-import { supabase } from './lib/supabase.js'
+import { useSupabaseUploader } from './hooks/useSupabaseUploader.js'
 import {
   answersMatch,
   buildPuzzleEntry,
   countMainlinePlies,
   downloadTextFile,
   findDuplicatePuzzle,
-  formatStudyPgn,
   formatSinglePgn,
   sanitizeFileBase,
   stripExtension,
 } from './lib/pgn.js'
 
 const STORAGE_KEY = 'chess_pdf_compiled_puzzles_v2'
-const DEFAULT_CATEGORIES = ['Problembase', 'Mate in one', 'Mate in two', 'Mate in three']
-const DEFAULT_TRAINING_TYPES = ['Openings', 'Middle game training', 'Endgame Training']
 
 function loadStoredPuzzles() {
   try {
@@ -62,18 +59,6 @@ function nextEventTag(cur, count) {
   return `#${count + 1}`
 }
 
-function getNextStudyNumber(pgnText) {
-  const text = String(pgnText || '')
-  const eventPattern = /\[Event\s+"(?:[^"\\]|\\.)*?#(\d+)"\]/gi
-  let highestNumber = 0
-  let match
-  while ((match = eventPattern.exec(text)) !== null) {
-    highestNumber = Math.max(highestNumber, Number(match[1]))
-  }
-  if (highestNumber > 0) return highestNumber + 1
-  return (text.match(/\[FEN\s+"/gi) || []).length + 1
-}
-
 export default function App() {
   const [savedPuzzles, setSavedPuzzles] = useState(loadStoredPuzzles)
   const [editingIndex, setEditingIndex] = useState(-1)
@@ -90,31 +75,7 @@ export default function App() {
   const editorMountRef = useRef(null)
   const editorApiRef = useRef(null)
   const pdfApiRef = useRef(null)
-  const studyTitlesRequestIdRef = useRef(0)
-  const studyLevelRef = useRef('1')
-
-  const [categories, setCategories] = useState(DEFAULT_CATEGORIES)
-  const [categoryChoice, setCategoryChoice] = useState('Mate in one')
-  const [newCategory, setNewCategory] = useState('')
-  const [destination, setDestination] = useState('studies')
-  const [studyLevel, setStudyLevel] = useState('1')
-  const [studyTitles, setStudyTitles] = useState([])
-  const [studyTitleChoice, setStudyTitleChoice] = useState('')
-  const [studyNewTitle, setStudyNewTitle] = useState('')
-  const [studyTitlesLoading, setStudyTitlesLoading] = useState(false)
-  const [studyTitlesError, setStudyTitlesError] = useState('')
-  const [studyTips, setStudyTips] = useState('')
-  const [trainingTypes, setTrainingTypes] = useState(DEFAULT_TRAINING_TYPES)
-  const [trainingType, setTrainingType] = useState(DEFAULT_TRAINING_TYPES[0])
-  const [trainingOpeningName, setTrainingOpeningName] = useState('General Topics')
-  const [trainingSide, setTrainingSide] = useState('auto')
-  const [trainingLevel, setTrainingLevel] = useState('Intermediate')
-  const [trainingDescription, setTrainingDescription] = useState('')
-  const [trainingTags, setTrainingTags] = useState('')
-  const [trainingTypesError, setTrainingTypesError] = useState('')
-  const [supabaseBusy, setSupabaseBusy] = useState(false)
-  const [supabaseMsg, setSupabaseMsg] = useState(null)
-  const [categoryError, setCategoryError] = useState('')
+  const uploader = useSupabaseUploader()
 
   // Persist compiled PGN collection (same key used by the static page)
   useEffect(() => {
@@ -225,110 +186,6 @@ export default function App() {
     }
   }, [])
 
-  const loadCategories = useCallback(async () => {
-    try {
-      const { data, error } = await supabase.rpc('portal_pdf_puzzle_categories')
-      if (error) throw error
-      const set = new Set(DEFAULT_CATEGORIES)
-      if (Array.isArray(data)) {
-        data.forEach((value) => {
-          const category = String(value || '').trim()
-          if (category) set.add(category)
-        })
-      }
-      const list = [...set]
-      setCategories(list)
-      setCategoryError('')
-      setCategoryChoice((prev) => {
-        if (prev && prev !== '__new__' && list.includes(prev)) return prev
-        return list.includes('Mate in one') ? 'Mate in one' : list[0]
-      })
-      return true
-    } catch (error) {
-      console.warn('Could not load Supabase puzzle categories', error)
-      setCategoryError(error.message || 'Unable to load Supabase puzzle categories.')
-      return false
-    }
-  }, [])
-
-  const loadTrainingTypes = useCallback(async () => {
-    try {
-      const { data, error } = await supabase.rpc('portal_pdf_training_types')
-      if (error) throw error
-      const names = Array.isArray(data)
-        ? [...new Set(data.map((value) => String(value || '').trim()).filter(Boolean))]
-        : []
-      const options = names.length ? names : DEFAULT_TRAINING_TYPES
-      setTrainingTypes(options)
-      setTrainingType((prev) => (options.includes(prev) ? prev : options[0]))
-      setTrainingTypesError('')
-      return true
-    } catch (error) {
-      console.warn('Could not load Supabase training modules', error)
-      setTrainingTypes(DEFAULT_TRAINING_TYPES)
-      setTrainingType((prev) => (DEFAULT_TRAINING_TYPES.includes(prev) ? prev : DEFAULT_TRAINING_TYPES[0]))
-      setTrainingTypesError(error.message || 'Unable to load training modules.')
-      return false
-    }
-  }, [])
-
-  const loadStudyTitles = useCallback(async (level) => {
-    const requestId = ++studyTitlesRequestIdRef.current
-    setStudyTitlesLoading(true)
-    setStudyTitlesError('')
-
-    try {
-      const { data, error } = await supabase.rpc('portal_pdf_study_titles', { p_level: Number(level) })
-      if (error) throw error
-      if (requestId !== studyTitlesRequestIdRef.current) return false
-
-      const titlesByKey = new Map()
-      ;(Array.isArray(data) ? data : []).forEach((row) => {
-        const title = String(row && row.title || '').trim()
-        if (!title || title.startsWith('__') || title === 'CURRICULUM_TOPIC_ORDER') return
-        const key = title.toLowerCase()
-        if (!titlesByKey.has(key)) titlesByKey.set(key, title)
-      })
-
-      const titles = [...titlesByKey.values()]
-      setStudyTitles(titles)
-      setStudyTitleChoice((prev) => {
-        if (prev === '__new__') return prev
-        return titles.find((title) => title.toLowerCase() === prev.toLowerCase()) || ''
-      })
-      return true
-    } catch (error) {
-      if (requestId !== studyTitlesRequestIdRef.current) return false
-      console.error('Could not load study titles', error)
-      setStudyTitles([])
-      setStudyTitleChoice('')
-      setStudyTitlesError(error.message || 'Unable to load study titles.')
-      return false
-    } finally {
-      if (requestId === studyTitlesRequestIdRef.current) setStudyTitlesLoading(false)
-    }
-  }, [])
-
-  // Live re-fetch of the data behind the selected destination (folder).
-  const refreshDestinationData = useCallback((dest, level = studyLevelRef.current) => {
-    if (dest === 'puzzles') return loadCategories()
-    if (dest === 'training') return loadTrainingTypes()
-    return loadStudyTitles(level)
-  }, [loadCategories, loadTrainingTypes, loadStudyTitles])
-
-  // ---- Initial admin metadata (no login required) ------------------------
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadCategories()
-      void loadTrainingTypes()
-      void loadStudyTitles(studyLevelRef.current)
-    }, 0)
-    return () => {
-      window.clearTimeout(timer)
-      studyTitlesRequestIdRef.current += 1
-    }
-  }, [loadCategories, loadStudyTitles, loadTrainingTypes])
-
   // ---- Form handlers -------------------------------------------------------
   const handleFieldChange = (name, value) => {
     setForm((prev) => ({ ...prev, [name]: value }))
@@ -363,7 +220,7 @@ export default function App() {
     const entry = validateCurrentPuzzle()
     if (!entry) return
     // The previous upload status only describes the compiled set it was produced from.
-    setSupabaseMsg(null)
+    uploader.clearMessage()
 
     const dupIndex = findDuplicatePuzzle(savedPuzzles, entry, editingIndex)
     if (dupIndex >= 0) {
@@ -433,7 +290,7 @@ export default function App() {
   const handleMovePuzzle = (idx, direction) => {
     const target = idx + direction
     if (target < 0 || target >= savedPuzzles.length) return
-    setSupabaseMsg(null)
+    uploader.clearMessage()
     setDuplicateIndex(-1)
     setSavedPuzzles((prev) => {
       const next = [...prev]
@@ -449,7 +306,7 @@ export default function App() {
 
   const handleDeletePuzzle = (idx) => {
     const newList = savedPuzzles.filter((_, i) => i !== idx)
-    setSupabaseMsg(null)
+    uploader.clearMessage()
     setDuplicateIndex(-1)
     setSavedPuzzles(newList)
     if (editingIndex === idx) {
@@ -466,7 +323,7 @@ export default function App() {
 
   const handleClearAll = () => {
     if (!window.confirm('Clear all saved puzzles from the compiled PGN list?')) return
-    setSupabaseMsg(null)
+    uploader.clearMessage()
     setDuplicateIndex(-1)
     setSavedPuzzles([])
     setEditingIndex(-1)
@@ -518,148 +375,7 @@ export default function App() {
     pdfApiRef.current?.setStatus?.(`Downloaded FEN as ${base}_position.fen`, 'ok')
   }
 
-  // ---- Upload all compiled PGNs (anonymous admin RPCs) ----------------------
-  const handleSupabaseUploadAll = async () => {
-    setSupabaseMsg(null)
-    setNotice(null)
-    const entries = savedPuzzles.filter((entry) => (
-      entry && String(entry.moves || '').trim() && String(entry.fen || '').trim() && !String(entry.fen).startsWith('8/8/8/8/8/8/8/8')
-    ))
-    if (!entries.length) {
-      setSupabaseMsg({ type: 'warn', text: 'The compiled PGN collection has no puzzles to upload. Add puzzles with + Save Puzzle to PGN first.' })
-      return
-    }
-
-    const entryCount = entries.length
-    const plural = entryCount === 1 ? 'puzzle' : 'puzzles'
-    setSupabaseBusy(true)
-    try {
-      if (destination === 'puzzles') {
-        const category = categoryChoice === '__new__' ? newCategory.trim() : String(categoryChoice || '').trim()
-        if (!category) throw new Error('Choose a puzzle category or enter a new category first.')
-
-        const groups = new Map()
-        entries.forEach((entry) => {
-          const title = String(entry.white || 'Puzzle').trim() || 'Puzzle'
-          const key = title.toLowerCase()
-          const pgn = formatSinglePgn(entry)
-          const group = groups.get(key)
-          if (group) group.pgn = `${group.pgn}\n\n${pgn}`
-          else groups.set(key, { title, pgn })
-        })
-        let inserted = 0
-        let appended = 0
-        for (const group of groups.values()) {
-          const { data, error } = await supabase.rpc('portal_pdf_import_puzzle', {
-            p_title: group.title,
-            p_pgn: group.pgn,
-            p_category: category,
-          })
-          if (error) throw error
-          if (data && data.action === 'appended') appended += 1
-          else inserted += 1
-        }
-        const actions = []
-        if (inserted) actions.push(`created ${inserted} collection${inserted === 1 ? '' : 's'}`)
-        if (appended) actions.push(`appended ${appended} existing collection${appended === 1 ? '' : 's'}`)
-        // Keep the uploaded category selected, then re-fetch the live category list from Supabase.
-        setCategoryChoice(category)
-        setNewCategory('')
-        const refreshed = await loadCategories()
-        setSupabaseMsg({
-          type: 'ok',
-          text: `Uploaded ${entryCount} ${plural} to Puzzle Admin · "${category}" (${actions.join(', ')}).${refreshed ? ' Categories refreshed live from Supabase.' : ''}`,
-        })
-      } else if (destination === 'studies') {
-        if (studyTitlesLoading) throw new Error('Wait for the study titles to finish loading.')
-        if (studyTitlesError) throw new Error(studyTitlesError)
-        const requestedTitle = studyTitleChoice === '__new__' ? studyNewTitle.trim() : studyTitleChoice.trim()
-        if (!requestedTitle) throw new Error('Choose an existing study title or add a new title.')
-        const title = studyTitles.find((item) => item.toLowerCase() === requestedTitle.toLowerCase()) || requestedTitle
-        const category = `Studies/Level ${studyLevel}`
-        const levelNumber = Number(studyLevel)
-        const { data: targetData, error: targetError } = await supabase.rpc('portal_pdf_study_target', {
-          p_level: levelNumber,
-          p_title: title,
-        })
-        if (targetError) throw targetError
-        const existing = Array.isArray(targetData) ? targetData[0] : targetData
-        const nextNumber = getNextStudyNumber(existing && existing.pgn_text)
-        const studyPgn = entries
-          .map((entry, index) => formatStudyPgn({ title: `${title} #${nextNumber + index}`, entry }))
-          .join('\n\n')
-        const { data: saved, error } = await supabase.rpc('portal_pdf_save_study', {
-          p_level: levelNumber,
-          p_title: title,
-          p_pgn: studyPgn,
-          p_tips: studyTips.trim() || null,
-        })
-        if (error) throw error
-        const savedCount = Number(saved && saved.count) || entryCount
-        const firstNumber = Number(saved && saved.first_number) || nextNumber
-        const range = savedCount === 1 ? `#${firstNumber}` : `#${firstNumber}–#${firstNumber + savedCount - 1}`
-        const action = saved && saved.action
-        setStudyTitleChoice(title)
-        setStudyNewTitle('')
-        // Live re-fetch: refresh the study title list and read the saved study back from Supabase to confirm what is stored now.
-        const refreshed = await loadStudyTitles(studyLevel)
-        let livePositions = null
-        try {
-          const { data: liveData, error: liveError } = await supabase.rpc('portal_pdf_study_target', {
-            p_level: levelNumber,
-            p_title: title,
-          })
-          if (liveError) throw liveError
-          const liveRow = Array.isArray(liveData) ? liveData[0] : liveData
-          if (liveRow && typeof liveRow.pgn_text === 'string') {
-            livePositions = (liveRow.pgn_text.match(/\[FEN "/g) || []).length
-          }
-        } catch (liveError) {
-          console.warn('Could not re-read the study after upload', liveError)
-        }
-        const savedText = action === 'appended'
-          ? `Added ${savedCount} position${savedCount === 1 ? '' : 's'} (${range}) to "${title}" in Studies Admin · ${category}.`
-          : `Created "${title}" in Studies Admin · ${category} with ${savedCount} position${savedCount === 1 ? '' : 's'} (${range}).`
-        const liveBits = []
-        if (livePositions !== null && livePositions > 0) {
-          liveBits.push(`Live study in Supabase now holds ${livePositions} position${livePositions === 1 ? '' : 's'}.`)
-        }
-        if (refreshed) liveBits.push('Study titles refreshed live from Supabase.')
-        setSupabaseMsg({ type: 'ok', text: `${savedText}${liveBits.length ? ' ' + liveBits.join(' ') : ''}` })
-      } else {
-        const openingName = trainingOpeningName.trim() || 'General Topics'
-        const tags = trainingTags.split(',').map((tag) => tag.trim()).filter(Boolean)
-        const rows = entries.map((entry) => ({
-          line_title: String(entry.white || 'Position').trim() || 'Position',
-          side: trainingSide === 'auto'
-            ? (String(entry.fen || '').split(/\s+/)[1] === 'b' ? 'Black' : 'White')
-            : trainingSide,
-          level: trainingLevel,
-          result: entry.result || '*',
-          pgn: formatSinglePgn(entry),
-          description: trainingDescription.trim(),
-          tags,
-        }))
-        const { data: saved, error } = await supabase.rpc('portal_pdf_import_training', {
-          p_training_type: trainingType,
-          p_opening_name: openingName,
-          p_rows: rows,
-        })
-        if (error) throw error
-        const savedCount = Number(saved && saved.count) || entryCount
-        const refreshed = await loadTrainingTypes()
-        setSupabaseMsg({
-          type: 'ok',
-          text: `Uploaded ${savedCount} position${savedCount === 1 ? '' : 's'} to Training Admin · ${trainingType} / ${openingName}.${refreshed ? ' Training modules refreshed live from Supabase.' : ''}`,
-        })
-      }
-    } catch (err) {
-      const msg = err && err.message ? err.message : String(err)
-      setSupabaseMsg({ type: 'err', text: 'Supabase upload failed: ' + msg })
-    } finally {
-      setSupabaseBusy(false)
-    }
-  }
+  const handleSupabaseUploadAll = () => uploader.uploadEntries(savedPuzzles)
 
   const plyCount = useMemo(() => countMainlinePlies(answer), [answer])
 
@@ -718,53 +434,11 @@ export default function App() {
         />
 
         <SupabaseUploadBox
-          categories={categories}
-          categoryChoice={categoryChoice}
-          onCategoryChoice={(value) => setCategoryChoice(value)}
-          newCategory={newCategory}
-          onNewCategoryChange={setNewCategory}
-          destination={destination}
-          onDestinationChange={(value) => {
-            setDestination(value)
-            setSupabaseMsg(null)
-            void refreshDestinationData(value)
-          }}
-          studyLevel={studyLevel}
-          onStudyLevelChange={(value) => {
-            studyLevelRef.current = value
-            setStudyLevel(value)
-            setStudyTitleChoice('')
-            setStudyNewTitle('')
-            void loadStudyTitles(value)
-          }}
-          studyTitles={studyTitles}
-          studyTitleChoice={studyTitleChoice}
-          onStudyTitleChoiceChange={setStudyTitleChoice}
-          studyNewTitle={studyNewTitle}
-          onStudyNewTitleChange={setStudyNewTitle}
-          studyTitlesLoading={studyTitlesLoading}
-          studyTitlesError={studyTitlesError}
-          studyTips={studyTips}
-          onStudyTipsChange={setStudyTips}
-          trainingTypes={trainingTypes}
-          trainingType={trainingType}
-          onTrainingTypeChange={setTrainingType}
-          trainingOpeningName={trainingOpeningName}
-          onTrainingOpeningNameChange={setTrainingOpeningName}
-          trainingSide={trainingSide}
-          onTrainingSideChange={setTrainingSide}
-          trainingLevel={trainingLevel}
-          onTrainingLevelChange={setTrainingLevel}
-          trainingDescription={trainingDescription}
-          onTrainingDescriptionChange={setTrainingDescription}
-          trainingTags={trainingTags}
-          onTrainingTagsChange={setTrainingTags}
+          {...uploader.boxProps}
           onUploadAll={handleSupabaseUploadAll}
-          busy={supabaseBusy}
-          message={supabaseMsg}
+          busy={uploader.busy}
+          message={uploader.message}
           puzzleCount={savedPuzzles.length}
-          categoryError={categoryError}
-          trainingTypesError={trainingTypesError}
         />
       </div>
     </div>

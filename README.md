@@ -17,6 +17,10 @@ Standalone PDF to FEN and PGN puzzle compiler for Gambit Chess Academy.
   - Studies Admin → `studies` (choose a study title + level, add a new title, and auto-continue the next position/chapter number)
   - Training Admin → `opening_studies`
 - Live refresh: after each upload the app re-fetches the destination's data from Supabase (puzzle categories, study titles, or training modules) and reads the saved study back to confirm the stored position count. Destination data is also refreshed when you switch the destination.
+- Separate PGN Compiler page (`/pgn-compiler.html`, linked from **PGN Compiler** in the top bar):
+  - Use **Choose Folder** to load every `.pgn` and `.txt` file in a folder and its subfolders, or browse/drop individual files. Files are sorted naturally (`1, 2, 3…`) and a single file may contain multiple games.
+  - Output is normalized to the same PDF-to-FEN format used above: `Event, Site, Date, Round, White, Black, Result, PlyCount, Setup, FEN` tag order, `[Setup "1"]`, comments/annotations cleaned, optional variation stripping, and standard movetext terminators. A missing FEN uses the standard starting position.
+  - The same **Upload All PGN to Supabase** panel (Puzzle Admin, Studies Admin, Training Admin) is available below the compiled PGN preview.
 
 ## Supabase setup
 
@@ -33,11 +37,12 @@ npm ci
 npm run dev
 ```
 
-Then open the local Vite URL.
+Then open the local Vite URL. The standalone PGN Compiler page is at `/pgn-compiler.html` (for example `http://localhost:5174/pgn-compiler.html`).
 
 ## Build and verification
 
 ```sh
+npm test
 npm run lint
 npm run build
 ```

@@ -202,6 +202,7 @@ code {
   gap: 6px;
   transition: background 0.15s, border-color 0.15s, transform 0.1s;
   font-family: inherit;
+  text-decoration: none;
 }
 
 .btn:hover:not(:disabled) { background: #334155; border-color: #475569; }

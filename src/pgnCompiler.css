@@ -1,0 +1,200 @@
+/* Gambit Chess Academy — PGN Compiler page */
+
+.compiler-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.compiler-top-actions .btn {
+  text-decoration: none;
+}
+
+.compiler-main {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.compiler-col {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+@media (max-width: 1020px) {
+  .compiler-main { grid-template-columns: 1fr; }
+}
+
+.compiler-dropzone {
+  padding: 30px 22px;
+  gap: 6px;
+  outline: none;
+}
+.compiler-dropzone:focus-visible {
+  border-color: #818cf8;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25);
+}
+.compiler-drop-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+  font-size: 25px;
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(99, 102, 241, 0.28);
+}
+.compiler-dropzone small {
+  font-size: 11.5px;
+  color: #64748b;
+  line-height: 1.45;
+}
+.compiler-pick-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.compiler-pick-btn { padding: 8px 16px; }
+
+.compiler-queue-body { padding: 12px 14px 14px; }
+.compiler-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 420px;
+  overflow: auto;
+  padding-right: 2px;
+}
+.compiler-queue-empty {
+  padding: 30px 14px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted);
+  border: 1px dashed #334155;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.4);
+}
+.compiler-file-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 11px;
+  border: 1px solid #1e293b;
+  border-radius: 14px;
+  background: #0b1220;
+}
+.compiler-file-index {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #fcd34d;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+}
+.compiler-file-main { flex: 1; min-width: 0; }
+.compiler-file-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.compiler-file-path {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f1f5f9;
+  overflow-wrap: anywhere;
+}
+.compiler-file-meta {
+  margin-top: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.compiler-file-warning {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #fcd34d;
+}
+.compiler-file-remove {
+  flex-shrink: 0;
+  padding: 2px 8px !important;
+  font-size: 14px !important;
+  line-height: 1.2;
+}
+
+.compiler-settings-body {
+  padding: 16px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.compiler-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 620px) {
+  .compiler-field-grid { grid-template-columns: 1fr; }
+}
+.compiler-inline-row { display: flex; gap: 8px; align-items: stretch; }
+.compiler-inline-row .text-input { flex: 1; }
+.compiler-inline-row .to-play-select { width: auto; max-width: 46%; }
+.compiler-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  padding-top: 2px;
+}
+.compiler-format-note {
+  padding: 10px 12px;
+  border: 1px solid #1e293b;
+  border-radius: 12px;
+  background: rgba(11, 18, 32, 0.75);
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.compiler-format-note strong { color: #c7d2fe; }
+
+.compiler-preview-body {
+  padding: 14px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.compiler-preview {
+  min-height: 330px;
+  max-height: 520px;
+}
+.compiler-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+@media (max-width: 680px) {
+  .compiler-settings-body,
+  .compiler-preview-body { padding: 12px 14px 14px; }
+  .compiler-inline-row { flex-direction: column; }
+  .compiler-inline-row .to-play-select { width: 100%; max-width: none; }
+}

@@ -18,5 +18,11 @@ export default defineConfig({
   build: {
     target: 'esnext',
     chunkSizeWarningLimit: 6000,
+    rollupOptions: {
+      input: {
+        main: resolve(rootDir, 'index.html'),
+        pgnCompiler: resolve(rootDir, 'pgn-compiler.html'),
+      },
+    },
   },
 })

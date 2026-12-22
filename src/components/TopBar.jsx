@@ -11,6 +11,7 @@ function TopBar() {
         </div>
       </div>
       <div className="upload-actions">
+        <a className="btn" href={`${import.meta.env.BASE_URL}pgn-compiler.html`}>PGN Compiler</a>
         <input type="file" id="fileInput" accept=".pdf,application/pdf,image/*" hidden />
         <button className="btn btn-primary" id="btnUploadPdf" type="button">Open PDF File</button>
         <button className="btn" id="btnUploadImg" type="button">Open Image / Screenshot</button>
