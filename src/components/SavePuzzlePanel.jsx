@@ -100,10 +100,10 @@ export default function SavePuzzlePanel({
             value={answer}
             onChange={(e) => onAnswerChange(e.target.value)}
             onKeyDown={handleAnswerKeyDown}
-            placeholder="e.g. 1. Qh5+ (1. Qf3 d6 2. ...) ...   — or press “Record Answer & Variations” and let Stockfish find it"
+            placeholder="e.g. 1. Qh5+ (1. Qf3 d6 2. ...) ...   — or press “Record Answer & Variations” for Stockfish, or “Record Answer Manually” to play the answer yourself"
           />
           <div className="answer-hint">
-            Press <b>Record Answer &amp; Variations</b> on the board to let Stockfish fill the best line with candidate variations automatically. You can edit the movetext here anytime.
+            Press <b>Record Answer &amp; Variations</b> on the board to let Stockfish fill the best line with candidate variations automatically, or press <b>Record Answer Manually</b> and click the moves yourself. You can edit the movetext here anytime.
           </div>
         </div>
 

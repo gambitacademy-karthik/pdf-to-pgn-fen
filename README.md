@@ -9,6 +9,8 @@ Standalone PDF to FEN and PGN puzzle compiler for Gambit Chess Academy.
 - Extract chess positions from PDF pages or screenshots. PDF.js and its worker are bundled locally for reliable loading.
 - Edit positions on the setup board and run the bundled Stockfish 10.0.2 engine to record answers and variations.
 - Start/stop engine analysis from the **Record Answer & Variations / Stop Analysis** toggle. Timeout/worker errors recover automatically, and partial analysis is returned when available.
+- Or press **Record Answer Manually / Stop Manual Recording** to play the answer yourself: click a piece then its destination square to record the main line, jump back to an earlier move (or **Start**) and play a different move to add a `(variation)`, attach comments / `[%tqu]` tags, and press **Done** or **Stop Manual Recording** to finish. Switching between engine and manual recording mid-analysis cancels the running engine cleanly and replaces the answer.
+- While manually recording or stepping through an answer with **◀ Back / Forward ▶**, the FEN bar, **Copy FEN**, **Download FEN** and **+ Save Puzzle to PGN** keep using the puzzle's starting FEN (the board only previews the moves).
 - Step through answer moves with **◀ Back / Forward ▶** to verify the main line on the board.
 - Compile multi-variation PGN puzzle collections and export FEN/PGN files locally.
 - Duplicate guard: `+ Save Puzzle to PGN` compares the current position (FEN placement, side to move, castling, en passant) against the Compiled PGN Collection and skips it if the position is already saved, highlighting the existing puzzle. The same check also applies when updating an edited puzzle.

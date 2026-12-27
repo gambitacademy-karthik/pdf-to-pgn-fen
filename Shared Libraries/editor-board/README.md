@@ -44,6 +44,7 @@ Serve the page over HTTP (e.g. `python -m http.server`); ES modules do not load 
 - Flip board view (White/Black at the bottom).
 - Low-confidence square highlighting (`setLowConfidenceSquares`) — the amber boxes used when verifying OCR/PDF extraction results.
 - **Record Answer & Variations**: record legal moves on the board into a main line with variations (`(...)`), comments (`{ ... }`) and ChessBase `[%tqu]` tags; outputs PGN movetext.
+- **Record Answer Manually** (shown when an `engineSolver` is supplied): the main **Record Answer & Variations** button runs the engine solver, while this second button starts the same manual move recorder (click piece → destination, add variations/comments). It toggles to **Stop Manual Recording**. Pressing one while the other is active switches cleanly (a running engine analysis is cancelled).
 
 ## Options
 
@@ -56,7 +57,7 @@ Serve the page over HTTP (e.g. `python -m http.server`); ES modules do not load 
 | `onChange(fen, editor)` | `null` | Called whenever the position changes (placement, castling, side to move, FEN load, presets). Not called during initial mount. |
 | `onAnswerChange(movetext, editor)` | `null` | Called when the recorded/engine answer changes. |
 | `onError(message)` | `window.alert` | Called for recorder / engine errors. |
-| `engineSolver(fen, { onProgress })` | `null` | If provided, pressing **Record Answer & Variations** runs this async function (e.g. Stockfish analysis) and stores its returned `{ movetext, lines, depth }` as the answer, showing the candidate lines in the panel. Each candidate line has an **× delete button**; pressing it removes that variation from the list and from the answer movetext immediately (the first remaining line becomes the main line). Requires each line to include `sanMoves`. |
+| `engineSolver(fen, { onProgress })` | `null` | If provided, pressing **Record Answer & Variations** runs this async function (e.g. Stockfish analysis) and stores its returned `{ movetext, lines, depth }` as the answer, showing the candidate lines in the panel. Each candidate line has an **× delete button**; pressing it removes that variation from the list and from the answer movetext immediately (the first remaining line becomes the main line). Requires each line to include `sanMoves`. When provided, a separate **Record Answer Manually / Stop Manual Recording** button is shown so users can still record moves on the board themselves. |
 | `onEngineStatus(status, editor)` | `null` | Called with `{ state: 'analysing' \| 'done' \| 'error', depth, lines, error }` while the engine solver runs. |
 | `chessUrl` | `https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm` | Where to lazily load `chess.js` from for move recording. |
 | `Chess` | `null` | Supply your own `Chess` constructor to avoid the CDN import. |
@@ -65,7 +66,7 @@ Serve the page over HTTP (e.g. `python -m http.server`); ES modules do not load 
 
 | Method | Description |
 | --- | --- |
-| `getFen()` | Current FEN string. |
+| `getFen()` | Current puzzle FEN string. While manually recording or stepping through answer moves with the replay controls, returns the puzzle's starting position FEN (the board only previews the move). |
 | `loadFen(fen, opts?)` | Load a FEN. `opts`: `{ rememberAsReset, clearLowConf, keepRecording }`. Returns `true/false`. |
 | `setLowConfidenceSquares(list)` | Mark squares with amber boxes. Accepts `['r,c', ...]` (row/col indexes, as used by the PDF extractor) or algebraic names like `['e4', 'd5']`. |
 | `clearLowConfidenceSquares()` | Remove all amber markers. |

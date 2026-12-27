@@ -39,7 +39,7 @@ export default function CompiledPgnPanel({
         <div className="puzzle-list" id="puzzleList">
           {!hasItems && (
             <div className="puzzle-empty">
-              No puzzles saved yet. Crop a board from your PDF, press <b>Record Answer &amp; Variations</b> to let Stockfish find the answer with variations, and click <b>+ Save Puzzle to PGN</b>. Compile every puzzle here first, then use <b>☁ Upload All PGN</b> below to send the whole set to your chosen destination at once.
+              No puzzles saved yet. Crop a board from your PDF, press <b>Record Answer &amp; Variations</b> to let Stockfish find the answer with variations, or <b>Record Answer Manually</b> to play the answer yourself, and click <b>+ Save Puzzle to PGN</b>. Compile every puzzle here first, then use <b>☁ Upload All PGN</b> below to send the whole set to your chosen destination at once.
             </div>
           )}
           {savedPuzzles.map((p, idx) => {

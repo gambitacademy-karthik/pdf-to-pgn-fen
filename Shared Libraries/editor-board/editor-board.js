@@ -39,6 +39,9 @@ const TEMPLATE = `
       <button type="button" class="btn btn-sm eb-record-btn" data-eb="record" title="Click pieces on board to record main line and variations">
         Record Answer &amp; Variations
       </button>
+      <button type="button" class="btn btn-sm eb-manual-btn" data-eb="record-manual" aria-pressed="false" title="Click pieces on the board yourself to record the answer and variations">
+        Record Answer Manually
+      </button>
       <button type="button" class="btn btn-sm" data-eb="flip">
         Flip (<span data-eb="orientation-label">White bottom</span>)
       </button>
@@ -145,6 +148,7 @@ export function createEditorBoard(container, options = {}) {
   root.classList.add('editor-board');
   if (opts.theme === 'dark') root.classList.add('eb-theme-dark');
   if (opts.recordAnswers === false) root.classList.add('eb-no-recorder');
+  if (typeof opts.engineSolver === 'function') root.classList.add('eb-has-engine');
   root.innerHTML = TEMPLATE;
 
   const ref = (name) => root.querySelector(`[data-eb="${name}"]`);
@@ -160,6 +164,7 @@ export function createEditorBoard(container, options = {}) {
   const selToPlay = ref('to-play');
   const viewOrientationLabel = ref('orientation-label');
   const btnRecordMoves = ref('record');
+  const btnRecordManual = ref('record-manual');
   const btnStopRecord = ref('stop-record');
   const btnReplayBack = ref('replay-back');
   const btnReplayForward = ref('replay-forward');
@@ -236,7 +241,7 @@ export function createEditorBoard(container, options = {}) {
   }
 
   function notifyFenChange() {
-    if (ready && typeof opts.onChange === 'function') opts.onChange(buildCurrentFen(), api);
+    if (ready && typeof opts.onChange === 'function') opts.onChange(getPositionFen(), api);
   }
 
   function getAnswerText() {
@@ -345,7 +350,16 @@ export function createEditorBoard(container, options = {}) {
         replayIndex -= 1;
       }
     }
+    fenInputEl.value = getPositionFen();
     updateReplayControls(timeline);
+  }
+
+  // Return the board to the puzzle's starting position when a replayed answer move is shown.
+  function resetReplayToBase() {
+    if (replayIndex <= 0 || !replayBaseFen) return;
+    replayIndex = 0;
+    loadFen(replayBaseFen, { keepRecording: true, preserveReplay: true });
+    updateReplayControls();
   }
 
   function markBoardEdited() {
@@ -402,14 +416,21 @@ export function createEditorBoard(container, options = {}) {
     return `${placement} ${toPlay} ${castStr} ${epSquare || '-'} ${halfMove} ${fullMove}`;
   }
 
-  function syncControlsToFen() {
+  // While the board is temporarily showing a recorded/replayed answer move, the puzzle
+  // position itself is still the base FEN (so saving, copying and PDF sync use it).
+  function getPositionFen() {
+    if (replayBaseFen && (recordingMode || replayIndex > 0)) return replayBaseFen;
+    return buildCurrentFen();
+  }
+
+  function syncControlsToFen({ notify = true } = {}) {
     cWK.checked = castling.K;
     cWQ.checked = castling.Q;
     cBK.checked = castling.k;
     cBQ.checked = castling.q;
     selToPlay.value = toPlay;
     fenInputEl.value = buildCurrentFen();
-    notifyFenChange();
+    if (notify) notifyFenChange();
   }
 
   function loadFen(fenStr, { rememberAsReset = false, clearLowConf = true, keepRecording = false, preserveReplay = false } = {}) {
@@ -458,7 +479,7 @@ export function createEditorBoard(container, options = {}) {
       replayIndex = 0;
     }
 
-    syncControlsToFen();
+    syncControlsToFen({ notify: !preserveReplay });
     renderBoard();
     updateReplayControls();
     return true;
@@ -611,8 +632,17 @@ export function createEditorBoard(container, options = {}) {
   // -------------------------------------------------------------------------
   // Multi-Variation Move Tree Recorder
   // -------------------------------------------------------------------------
+  function setManualRecordingUi(active) {
+    if (!btnRecordManual) return;
+    btnRecordManual.classList.toggle('btn-active', active);
+    btnRecordManual.textContent = active ? 'Stop Manual Recording' : 'Record Answer Manually';
+    btnRecordManual.title = active
+      ? 'Finish recording manually and return to the starting position'
+      : 'Click pieces on the board yourself to record the answer and variations';
+    btnRecordManual.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+
   async function startRecordingMoves() {
-    const fen = buildCurrentFen();
     let Ctor;
     try {
       Ctor = await resolveChess();
@@ -620,6 +650,8 @@ export function createEditorBoard(container, options = {}) {
       notifyError('Could not load the chess rules library needed for move recording: ' + (err && err.message ? err.message : err));
       return false;
     }
+    resetReplayToBase();
+    const fen = buildCurrentFen();
     try {
       new Ctor(fen);
     } catch (err) {
@@ -627,7 +659,8 @@ export function createEditorBoard(container, options = {}) {
       return false;
     }
 
-    if (engineSolving) stopEngineAnalysis();
+    const wasSolving = engineSolving;
+    if (wasSolving) cancelEngineRunForManual();
     recordingMode = true;
     recStartFen = fen;
     recRootHead = null;
@@ -642,7 +675,17 @@ export function createEditorBoard(container, options = {}) {
     recordPanel.classList.remove('engine-mode');
     if (recordTopTextEl) recordTopTextEl.innerHTML = recordTopDefaultHtml;
     root.querySelectorAll('.palette-item').forEach((el) => el.classList.remove('selected'));
-    btnRecordMoves.classList.add('btn-active');
+    if (typeof opts.engineSolver === 'function') {
+      setManualRecordingUi(true);
+      notifyEngineStatus({
+        state: 'stopped',
+        message: wasSolving
+          ? 'Engine analysis stopped — recording the answer manually'
+          : 'Recording manually — click piece → destination on the board',
+      });
+    } else {
+      btnRecordMoves.classList.add('btn-active');
+    }
     recordPanel.classList.add('active');
     renderMoveTree();
     renderBoard();
@@ -650,16 +693,22 @@ export function createEditorBoard(container, options = {}) {
   }
 
   function stopRecordingMoves(restoreStartFen = true) {
+    const wasRecording = recordingMode;
     recordingMode = false;
     recFromSq = null;
-    btnRecordMoves.classList.remove('btn-active');
-    recordPanel.classList.remove('active');
+    if (typeof opts.engineSolver === 'function') setManualRecordingUi(false);
+    else btnRecordMoves.classList.remove('btn-active');
+    recordPanel.classList.remove('active', 'engine-mode');
     if (restoreStartFen && recStartFen) {
       loadFen(recStartFen, { keepRecording: true, preserveReplay: true });
+      fenInputEl.value = getPositionFen();
     } else {
       renderBoard();
     }
     updateReplayControls();
+    if (wasRecording && typeof opts.engineSolver === 'function') {
+      notifyEngineStatus({ state: 'stopped', message: 'Manual recording finished — the answer is in the Answer Movetext box' });
+    }
   }
 
   function serializeMoveLine(headNode) {
@@ -1006,9 +1055,28 @@ export function createEditorBoard(container, options = {}) {
     btnRecordMoves.classList.toggle('btn-active', solving);
     btnRecordMoves.classList.toggle('btn-stop', solving);
     btnRecordMoves.textContent = solving ? 'Stop Analysis' : 'Record Answer & Variations';
-    btnRecordMoves.title = solving ? 'Click again to stop Stockfish analysis' : 'Click pieces on board to record main line and variations';
+    btnRecordMoves.title = solving
+      ? 'Click again to stop Stockfish analysis'
+      : typeof opts.engineSolver === 'function'
+        ? 'Let Stockfish analyse this position and fill in the best answer with variations'
+        : 'Click pieces on board to record main line and variations';
     btnRecordMoves.setAttribute('aria-pressed', solving ? 'true' : 'false');
     if (btnStopRecord) btnStopRecord.textContent = solving ? 'Stop' : 'Done';
+  }
+
+  // Switching to manual recording mid-analysis: invalidate the in-flight engine run so its
+  // abort handler cannot overwrite the manual recorder UI or the answer being recorded.
+  function cancelEngineRunForManual() {
+    engineRunSeq += 1;
+    if (engineAbortController) {
+      try {
+        engineAbortController.abort();
+      } catch {
+        /* ignore */
+      }
+      engineAbortController = null;
+    }
+    setEngineSolvingUi(false);
   }
 
   function stopEngineAnalysis() {
@@ -1026,6 +1094,7 @@ export function createEditorBoard(container, options = {}) {
   async function runEngineAnalysis() {
     if (typeof opts.engineSolver !== 'function' || engineSolving) return;
     if (recordingMode) stopRecordingMoves(true);
+    resetReplayToBase();
     const runId = ++engineRunSeq;
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     engineAbortController = controller;
@@ -1120,6 +1189,15 @@ export function createEditorBoard(container, options = {}) {
     if (recordingMode) stopRecordingMoves(true);
     else startRecordingMoves();
   });
+  if (btnRecordManual) {
+    btnRecordManual.addEventListener('click', () => {
+      if (recordingMode) stopRecordingMoves(true);
+      else startRecordingMoves();
+    });
+  }
+  if (typeof opts.engineSolver === 'function') {
+    btnRecordMoves.title = 'Let Stockfish analyse this position and fill in the best answer with variations';
+  }
   btnStopRecord.addEventListener('click', () => {
     if (recordingMode) {
       stopRecordingMoves(true);
@@ -1222,8 +1300,11 @@ export function createEditorBoard(container, options = {}) {
   // -------------------------------------------------------------------------
   api = {
     root,
-    /** Current position as a FEN string (includes "To Play" and castling state). */
-    getFen: () => buildCurrentFen(),
+    /**
+     * Puzzle position as a FEN string (includes "To Play" and castling state).
+     * While manually recording or replaying answer moves, returns the starting position FEN.
+     */
+    getFen: () => getPositionFen(),
     /** Load a FEN into the editor. Returns true on success. */
     loadFen: (fen, loadOptions = {}) => loadFen(fen, loadOptions),
     /** Highlight low-confidence squares (accepts "r,c" or algebraic like "e4"). */
@@ -1263,6 +1344,7 @@ export function createEditorBoard(container, options = {}) {
     /** Set the answer movetext programmatically (e.g. from an external solver or when editing). */
     setAnswer(movetext) {
       if (engineSolving) stopEngineAnalysis();
+      if (recordingMode) stopRecordingMoves(true);
       engineAnswer = movetext == null ? '' : String(movetext);
       engineResult = null;
       selectedEngineLines.clear();
@@ -1280,6 +1362,7 @@ export function createEditorBoard(container, options = {}) {
     getAnswer: () => getAnswerText(),
     clearAnswer() {
       if (engineSolving) stopEngineAnalysis();
+      if (recordingMode) stopRecordingMoves(true);
       engineAnswer = null;
       engineResult = null;
       selectedEngineLines.clear();
@@ -1298,7 +1381,7 @@ export function createEditorBoard(container, options = {}) {
         engineRunSeq += 1;
         stopEngineAnalysis();
       }
-      root.classList.remove('editor-board', 'eb-no-recorder', 'eb-theme-dark');
+      root.classList.remove('editor-board', 'eb-no-recorder', 'eb-theme-dark', 'eb-has-engine');
       root.innerHTML = '';
     },
   };

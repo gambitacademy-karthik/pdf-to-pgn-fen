@@ -120,7 +120,10 @@ export default function App() {
         }
       },
       onAnswerChange: (text) => {
-        setAnswer(text || '')
+        const next = text || ''
+        setAnswer(next)
+        // An empty answer means the previous engine result no longer applies.
+        if (!next.trim()) setEngineInfo({ state: 'idle', message: '' })
       },
       onEngineStatus: (status) => {
         if (!status) return
@@ -394,7 +397,7 @@ export default function App() {
                   ? engineInfo.message || 'Analysing…'
                   : engineInfo.state === 'done' || engineInfo.state === 'stopped' || engineInfo.state === 'error'
                     ? engineInfo.message
-                    : 'Ready · press “Record Answer & Variations” to auto-find the answer'}
+                    : 'Ready · “Record Answer & Variations” uses Stockfish, “Record Answer Manually” lets you play the answer'}
               </span>
             </div>
 

@@ -129,7 +129,11 @@
 .editor-board .setup-body { padding: 16px; }
 
 .editor-board.eb-no-recorder .record-panel,
-.editor-board.eb-no-recorder .eb-record-btn { display: none !important; }
+.editor-board.eb-no-recorder .eb-record-btn,
+.editor-board.eb-no-recorder .eb-manual-btn { display: none !important; }
+
+/* Manual recording is only offered as an alternative when an engine solver is wired up. */
+.editor-board:not(.eb-has-engine) .eb-manual-btn { display: none; }
 
 /* ---------- Move recorder panel ---------- */
 
