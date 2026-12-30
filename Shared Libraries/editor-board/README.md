@@ -61,6 +61,7 @@ Serve the page over HTTP (e.g. `python -m http.server`); ES modules do not load 
 | `onEngineStatus(status, editor)` | `null` | Called with `{ state: 'analysing' \| 'done' \| 'error', depth, lines, error }` while the engine solver runs. |
 | `chessUrl` | `https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm` | Where to lazily load `chess.js` from for move recording. |
 | `Chess` | `null` | Supply your own `Chess` constructor to avoid the CDN import. |
+| `headerActions` | `null` | Extra buttons appended to the Setup Position header: `[{ id, label, title, className, onClick(editor) }]`. Used by Pdf to FEN to add **Import Ans**. |
 
 ## API (returned controller)
 

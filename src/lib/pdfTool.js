@@ -9,6 +9,12 @@ import * as ort from 'onnxruntime-web/wasm';
 import { createRecognizer, resolveOrientation, placementToFen, extractTiles, probsToPlacement } from '@scoriiu/fenshot';
 import * as pdfjsLib from 'pdfjs-dist';
 import bundledPdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import {
+  formatImportedMovetext,
+  parseChessGoAnswers,
+  pdfTextContentToItems,
+  resolveChessGoAnswer,
+} from './chessgoAnswers.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = bundledPdfWorkerUrl;
 
@@ -33,6 +39,7 @@ export function initPdfTool(bridge = {}) {
     isRecording = () => false,
     stopRecording = () => {},
     onDocumentName = () => {},
+    setAnswer = () => {},
   } = bridge;
       // -------------------------------------------------------------------------
     // PDF Reader + Image Viewer & Snapping Tool
@@ -100,6 +107,9 @@ export function initPdfTool(bridge = {}) {
     let workbookSessionPromise = null;
     let workbookOcrWorkerPromise = null;
     let workbookOcrUnavailable = false;
+    let chessGoAnswers = {};
+    let chessGoAnswersPage = null;
+    let chessGoAnswersPromise = null;
 
     let sourceKind = null;
     let pdfDoc = null;
@@ -167,6 +177,7 @@ export function initPdfTool(bridge = {}) {
         if (requestId !== openPdfRequestSeq) return;
         cancelActiveScan();
         resetDetectedState();
+        resetChessGoAnswers();
         if (activeRenderTask) {
           try { activeRenderTask.cancel(); } catch {}
           activeRenderTask = null;
@@ -183,6 +194,7 @@ export function initPdfTool(bridge = {}) {
         }
         pdfDoc = loadedDoc;
         sourceKind = 'pdf';
+        ensureChessGoAnswers();
         totalPages = pdfDoc.numPages;
         currentPage = 1;
         crop = null;
@@ -292,6 +304,7 @@ export function initPdfTool(bridge = {}) {
         URL.revokeObjectURL(url);
         cancelActiveScan();
         resetDetectedState();
+        resetChessGoAnswers();
         sourceKind = 'image';
         pdfDoc = null;
         baseCssWidth = img.naturalWidth;
@@ -743,7 +756,7 @@ export function initPdfTool(bridge = {}) {
 
         const lowConfIds = getLowConfSquareIds(result, orientation);
         setLowConfidenceSquares(lowConfIds);
-        setFlipped(false);
+        setFlipped(isBlackBottom);
         loadFen(fen, { rememberAsReset: true, clearLowConf: false });
 
         if (result.reliable) {
@@ -1035,6 +1048,116 @@ export function initPdfTool(bridge = {}) {
       });
     }
 
+    // -------------------------------------------------------------------------
+    // ChessGo answer key (Import Ans): reads the "Answers:" page of the opened PDF
+    // -------------------------------------------------------------------------
+    function resetChessGoAnswers() {
+      chessGoAnswers = {};
+      chessGoAnswersPage = null;
+      chessGoAnswersPromise = null;
+    }
+
+    async function extractChessGoAnswersFromDocument(doc) {
+      for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
+        const page = await doc.getPage(pageNum);
+        const textContent = await page.getTextContent();
+        const answers = parseChessGoAnswers(pdfTextContentToItems(textContent));
+        if (Object.keys(answers).length) return { page: pageNum, answers };
+      }
+      return { page: null, answers: {} };
+    }
+
+    function ensureChessGoAnswers() {
+      const doc = pdfDoc;
+      if (!doc) return Promise.resolve({ page: null, answers: {} });
+      if (!chessGoAnswersPromise) {
+        chessGoAnswersPromise = extractChessGoAnswersFromDocument(doc)
+          .then(result => {
+            if (pdfDoc === doc) {
+              chessGoAnswers = result.answers;
+              chessGoAnswersPage = result.page;
+            }
+            return result;
+          })
+          .catch(err => {
+            console.warn('ChessGo answers could not be read from this PDF:', err);
+            if (pdfDoc === doc) chessGoAnswersPromise = null;
+            return { page: null, answers: {} };
+          });
+      }
+      return chessGoAnswersPromise;
+    }
+
+    async function importAnswerForPosition(pos, { apply = true } = {}) {
+      if (!pos) return { ok: false, reason: 'no-position' };
+      const { page, answers } = await ensureChessGoAnswers();
+      if (apply && activeDetectedId !== pos.id) return { ok: false, reason: 'stale' };
+      if (!Object.keys(answers || {}).length) return { ok: false, reason: 'no-answers' };
+
+      const fen = String(getFen() || pos.fen || '').trim();
+      const preferred = [pos.number, pos.displayNo].filter(n => Number.isFinite(n) && n > 0);
+      const resolved = resolveChessGoAnswer(answers, fen, preferred);
+      if (!resolved || !resolved.tokens.length) return { ok: false, reason: 'no-match', page };
+
+      const movetext = formatImportedMovetext(resolved.tokens, fen);
+      if (apply) {
+        try {
+          setAnswer(movetext);
+        } catch (err) {
+          console.warn('Could not fill the imported answer:', err);
+        }
+      }
+      return {
+        ok: true,
+        number: resolved.number,
+        matchedBy: resolved.matchedBy,
+        legal: resolved.legal,
+        movetext,
+        page,
+      };
+    }
+
+    async function importActiveAnswer() {
+      const pos = detectedPositions.find(p => p.id === activeDetectedId);
+      if (!pos) {
+        setSnapStatus('Import Ans: load a position from a ChessGo PDF first, then press Import Ans again.', 'warn');
+        return false;
+      }
+      setSnapStatus('Import Ans: reading the PDF answers page...');
+      let imported;
+      try {
+        imported = await importAnswerForPosition(pos, { apply: true });
+      } catch (err) {
+        console.warn('Import Ans failed:', err);
+        imported = { ok: false, reason: 'error' };
+      }
+      if (!imported || imported.reason === 'stale') return false;
+
+      if (imported.ok) {
+        const how = imported.matchedBy === 'legality' ? 'matched by checking legal moves' : 'matched by puzzle number';
+        setSnapStatus(
+          `Import Ans: answer #${imported.number} from page ${imported.page} (${how}) -> ${imported.movetext}` +
+            (imported.legal ? '' : ' — warning: these moves do not replay on this board, verify the FEN.'),
+          imported.legal ? 'ok' : 'warn'
+        );
+        return true;
+      }
+      if (imported.reason === 'no-answers') {
+        setSnapStatus(
+          `Import Ans: this PDF has no readable "Answers:" page, so position #${pos.displayNo} stays as it is. Type or record the answer manually.`,
+          'warn'
+        );
+      } else if (imported.reason === 'no-match') {
+        setSnapStatus(
+          `Import Ans: the answers page has no answer for position #${pos.number || pos.displayNo}. Type or record it manually.`,
+          'warn'
+        );
+      } else {
+        setSnapStatus('Import Ans: could not import an answer for this position. Type or record it manually.', 'warn');
+      }
+      return false;
+    }
+
     async function selectDetectedPosition(id, { skipPageRender = false } = {}) {
       const pos = detectedPositions.find(p => p.id === id);
       if (!pos) return;
@@ -1047,7 +1170,8 @@ export function initPdfTool(bridge = {}) {
 
       crop = { ...pos.box };
       setLowConfidenceSquares(pos.lowConfSquares || []);
-      setFlipped(false);
+      // Match the printed board: puzzles printed from Black's side are shown Black at bottom.
+      setFlipped(pos.orientation === 'black');
       suppressDetectedSync = true;
       try {
         loadFen(pos.fen, { rememberAsReset: true, clearLowConf: false });
@@ -1063,9 +1187,25 @@ export function initPdfTool(bridge = {}) {
 
       drawOverlay();
       renderDetectedList();
+
+      let importedNote = '';
+      let importedWarn = false;
+      try {
+        const imported = await importAnswerForPosition(pos, { apply: true });
+        if (activeDetectedId !== pos.id) return;
+        if (imported && imported.ok) {
+          importedNote = imported.legal
+            ? ` Answer #${imported.number} imported from the PDF answers page.`
+            : ` Answer #${imported.number} imported, but it does not replay on this board — verify the FEN.`;
+          importedWarn = !imported.legal;
+        }
+      } catch (err) {
+        console.warn('Auto-import of ChessGo answer failed:', err);
+      }
+      if (activeDetectedId !== pos.id) return;
       setSnapStatus(
-        `Loaded position #${pos.displayNo} from page ${pos.page} (${pos.toMove === 'b' ? 'Black' : 'White'} to move). FEN is ready to copy or download.`,
-        pos.reliable ? 'ok' : 'warn'
+        `Loaded position #${pos.displayNo} from page ${pos.page} (${pos.toMove === 'b' ? 'Black' : 'White'} to move). FEN is ready to copy or download.` + importedNote,
+        importedWarn ? 'warn' : pos.reliable ? 'ok' : 'warn'
       );
     }
 
@@ -1541,7 +1681,7 @@ export function initPdfTool(bridge = {}) {
       return candidates[0];
     }
 
-    async function scanCanvasForPositions(pageCanvas, pageNum, token, pageLabel, { runOcr = true } = {}) {
+    async function scanCanvasForPositions(pageCanvas, pageNum, token, pageLabel, { runOcr = true, pdfCaptionItems = [] } = {}) {
       const recognizer = await getRecognizer();
       throwIfScanCancelled(token);
 
@@ -1549,8 +1689,17 @@ export function initPdfTool(bridge = {}) {
       const boxes = await detectBoardBoxesOnPage(pageCanvas, recognizer, token, pageLabel);
       if (!boxes.length) return [];
 
+      const W = pageCanvas.width;
+      const H = pageCanvas.height;
+      // ChessGo PDFs have real text captions ("2. Black to play"); OCR is only needed
+      // for boxes whose caption is not in the PDF text layer (scanned books/images).
+      const pdfCaptions = boxes.map(box => captionFromPdfText(
+        { x0: box.x * W, y0: box.y * H, x1: (box.x + box.w) * W, y1: (box.y + box.h) * H },
+        pdfCaptionItems
+      ));
+
       let ocr = { words: [], ok: false };
-      if (runOcr) {
+      if (runOcr && pdfCaptions.some(c => !c)) {
         ocr = await readPageOcrWords(pageCanvas, pageLabel, token);
       }
 
@@ -1567,13 +1716,11 @@ export function initPdfTool(bridge = {}) {
         const { placement, orientation } = resolveOrientation(result.placement);
         if (!isPlausibleChessPlacement(placement)) continue;
 
-        const W = pageCanvas.width;
-        const H = pageCanvas.height;
         const boxPx = {
           x0: box.x * W, y0: box.y * H,
           x1: (box.x + box.w) * W, y1: (box.y + box.h) * H
         };
-        const caption = captionInfoForBox(boxPx, ocr.words);
+        const caption = pdfCaptions[i] || captionInfoForBox(boxPx, ocr.words);
         const toMove = caption.toMove || 'w';
         const fen = placementToFen(placement, toMove);
         const orientationName = String(orientation).toLowerCase().startsWith('b') ? 'black' : 'white';
@@ -1990,12 +2137,64 @@ export function initPdfTool(bridge = {}) {
       }
     }
 
-    async function scanWorkbookPagePositions(pageCanvas, pageNum, token, pageLabel, frames) {
+    // ChessGo PDFs carry their captions ("2. Black to play") in the PDF text layer.
+    // Reading them directly is exact and skips OCR; scanned books still fall back to OCR.
+    function convertPdfTextItemsToCanvas(textContent, viewport) {
+      const out = [];
+      for (const item of pdfTextContentToItems(textContent)) {
+        const text = String(item.str || '').replace(/\s+/g, ' ').trim();
+        if (!text) continue;
+        let x = item.x;
+        let y = item.y;
+        if (viewport && typeof viewport.convertToViewportPoint === 'function') {
+          const point = viewport.convertToViewportPoint(item.x, item.y);
+          x = point[0];
+          y = point[1];
+        }
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        out.push({ text, x, y });
+      }
+      return out;
+    }
+
+    function captionFromPdfText(outer, items) {
+      if (!items || !items.length) return null;
+      const bw = outer.x1 - outer.x0;
+      const bh = outer.y1 - outer.y0;
+      const nearby = items.filter(it =>
+        it.y >= outer.y1 - bh * 0.1 && it.y <= outer.y1 + bh * 0.3 &&
+        it.x >= outer.x0 - bw * 0.2 && it.x <= outer.x1 + bw * 0.05
+      );
+      if (!nearby.length) return null;
+      const sorted = nearby.slice().sort((a, b) => b.y - a.y || a.x - b.x);
+      const rows = [];
+      for (const it of sorted) {
+        const row = rows.find(r => Math.abs(r.y - it.y) <= 4);
+        if (row) row.items.push(it);
+        else rows.push({ y: it.y, items: [it] });
+      }
+      for (const row of rows) {
+        const text = row.items.sort((a, b) => a.x - b.x).map(it => it.text).join(' ');
+        if (!/to\s*play/i.test(text)) continue;
+        const parsed = parseWorkbookCaption(text);
+        if (parsed.toMove) {
+          return { toMove: parsed.toMove, number: parsed.number, text: parsed.text, captionDetected: true };
+        }
+      }
+      return null;
+    }
+
+    async function scanWorkbookPagePositions(pageCanvas, pageNum, token, pageLabel, frames, captionItems = []) {
       const W = pageCanvas.width;
       const H = pageCanvas.height;
       const captions = [];
       for (let i = 0; i < frames.length; i++) {
         throwIfScanCancelled(token);
+        const textCaption = captionFromPdfText(frames[i].outer, captionItems);
+        if (textCaption) {
+          captions.push(textCaption);
+          continue;
+        }
         setScanProgress(`${pageLabel}: reading caption ${i + 1} of ${frames.length}...`);
         captions.push(await readWorkbookCaption(pageCanvas, frames[i].outer, token, pageLabel));
       }
@@ -2034,7 +2233,7 @@ export function initPdfTool(bridge = {}) {
           placement,
           toMove,
           orientation: orientationName,
-          number: null,
+          number: caption.number || null,
           captionText: caption.text || '',
           captionDetected: !!caption.toMove,
           reliable,
@@ -2061,11 +2260,20 @@ export function initPdfTool(bridge = {}) {
       setScanProgress(`Page ${pageNum}/${totalPages}: rendering for auto-detection...`);
       await page.render({ canvasContext: ctx, viewport }).promise;
       throwIfScanCancelled(token);
+      let captionItems = [];
+      try {
+        const textContent = await page.getTextContent();
+        throwIfScanCancelled(token);
+        captionItems = convertPdfTextItemsToCanvas(textContent, viewport);
+      } catch (err) {
+        if (err && err.name === 'ScanCancelledError') throw err;
+        console.warn('PDF caption text could not be read; falling back to OCR.', err);
+      }
       const workbookFrames = detectWorkbookBoardFrames(c);
       if (workbookFrames.length) {
-        return scanWorkbookPagePositions(c, pageNum, token, `Page ${pageNum}/${totalPages}`, workbookFrames);
+        return scanWorkbookPagePositions(c, pageNum, token, `Page ${pageNum}/${totalPages}`, workbookFrames, captionItems);
       }
-      return scanCanvasForPositions(c, pageNum, token, `Page ${pageNum}/${totalPages}`);
+      return scanCanvasForPositions(c, pageNum, token, `Page ${pageNum}/${totalPages}`, { pdfCaptionItems: captionItems });
     }
 
     function finishScanProgress() {
@@ -2362,5 +2570,5 @@ export function initPdfTool(bridge = {}) {
       }
     });
 
-  return { syncActiveDetectionFromFen, setStatus: setSnapStatus };
+  return { syncActiveDetectionFromFen, setStatus: setSnapStatus, importActiveAnswer };
 }

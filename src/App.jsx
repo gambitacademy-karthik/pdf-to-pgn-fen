@@ -149,6 +149,16 @@ export default function App() {
       onError: (message) => {
         pdfApiRef.current?.setStatus?.(message, 'err')
       },
+      headerActions: [
+        {
+          id: 'btnImportAnswer',
+          label: 'Import Ans',
+          title: 'Fill the answer for this puzzle from the ChessGo PDF answers page',
+          onClick: () => {
+            pdfApiRef.current?.importActiveAnswer?.()
+          },
+        },
+      ],
     })
     editorApiRef.current = editor
 
@@ -167,6 +177,9 @@ export default function App() {
       setFlipped: (value) => editorApiRef.current?.setFlipped?.(value),
       isRecording: () => !!editorApiRef.current?.isRecording?.(),
       stopRecording: (restore) => editorApiRef.current?.stopRecording?.(restore),
+      setAnswer: (text) => {
+        editorApiRef.current?.setAnswer?.(text)
+      },
       onDocumentName: (name) => {
         const clean = name || ''
         setDocumentName(clean)

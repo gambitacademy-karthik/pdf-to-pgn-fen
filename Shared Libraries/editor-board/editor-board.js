@@ -151,6 +151,21 @@ export function createEditorBoard(container, options = {}) {
   if (typeof opts.engineSolver === 'function') root.classList.add('eb-has-engine');
   root.innerHTML = TEMPLATE;
 
+  if (Array.isArray(opts.headerActions)) {
+    const actionsEl = root.querySelector('.eb-header-actions');
+    for (const action of opts.headerActions) {
+      if (!action || !action.label || typeof action.onClick !== 'function') continue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `btn btn-sm${action.className ? ` ${action.className}` : ''}`;
+      if (action.id) btn.id = action.id;
+      btn.textContent = action.label;
+      if (action.title) btn.title = action.title;
+      btn.addEventListener('click', () => action.onClick(api));
+      if (actionsEl) actionsEl.appendChild(btn);
+    }
+  }
+
   const ref = (name) => root.querySelector(`[data-eb="${name}"]`);
 
   const boardEl = ref('board');
