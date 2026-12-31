@@ -90,9 +90,9 @@ export default function ImportStudiesApp() {
           <button className="btn btn-sm btn-danger" disabled={!studies.length} onClick={handleClearAll} type="button">
             Clear All
           </button>
+          <a className="btn" href={COACH_PORTAL_URL}>← Coach Portal</a>
           <a className="btn" href={`${import.meta.env.BASE_URL}pgn-compiler.html`}>PGN Compiler</a>
           <a className="btn" href={import.meta.env.BASE_URL}>← PDF → FEN</a>
-          <a className="btn" href={COACH_PORTAL_URL}>← Coach Portal</a>
         </div>
       </header>
 

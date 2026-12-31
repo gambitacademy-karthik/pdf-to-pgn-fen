@@ -291,9 +291,9 @@ export default function PgnCompilerApp() {
           <button className="btn btn-sm btn-danger" type="button" onClick={handleClearAll} disabled={!files.length}>
             Clear All
           </button>
+          <a className="btn" href={COACH_PORTAL_URL}>← Coach Portal</a>
           <a className="btn" href={`${import.meta.env.BASE_URL}import-studies.html`}>Lichess Import</a>
           <a className="btn" href={import.meta.env.BASE_URL}>← PDF → FEN</a>
-          <a className="btn" href={COACH_PORTAL_URL}>← Coach Portal</a>
         </div>
       </header>
 
