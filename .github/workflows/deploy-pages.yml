@@ -36,6 +36,8 @@ jobs:
         run: npm run build
         env:
           VITE_BASE_PATH: /pdf-to-pgn-fen/
+          # Lichess OAuth app client ID for "Connect Lichess" on /import-studies.html
+          VITE_LICHESS_CLIENT_ID: Gambit_Academy-2020
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

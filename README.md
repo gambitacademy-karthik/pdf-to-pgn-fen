@@ -27,6 +27,22 @@ Standalone PDF to FEN and PGN puzzle compiler for Gambit Chess Academy.
   - **Clear All** in the **Loaded Files Queue** removes only the loaded `.pgn`/`.txt` files (the compiled preview empties as a result); chapter name, study level, output file name and format checkboxes are kept.
   - The **Select Standard Chapter** dropdown lists `studies` titles live from Supabase for the chosen **Study level** (Level 1/2/3), refreshed on focus and every 15 seconds while the page is visible. Choose **+ Add a new chapter / title…** to create a new chapter immediately: it is saved to Supabase as an empty `studies` row for that level (next chapter number) and selected for both the chapter name and the Studies Admin upload.
   - The same **Upload All PGN to Supabase** panel (Puzzle Admin, Studies Admin, Training Admin) is available below the compiled PGN preview.
+- Separate Lichess Import page (`/import-studies.html`, linked from **Lichess Import** on the PDF → FEN and PGN Compiler pages):
+  - **Import from Lichess** opens the **Bulk import from Lichess** dialog. Paste a study link (`https://lichess.org/study/…`), a username / `@user`, or a profile link (`lichess.org/@/…`) and press **Browse**:
+    - A study link loads that study (all chapters) straight from `https://lichess.org/api/study/{id}.pgn`.
+    - A username lists that user's public studies from `https://lichess.org/api/study/by/{username}`; search, select the studies you want and press **Import N studies**.
+  - **Connect Lichess** runs Lichess OAuth (PKCE, scope `study:read`), so the same input also finds private/unlisted studies of the connected account. After **Authorize**, the dialog shows **Signed in as @…** with **Switch account** (disconnect). Public studies work without connecting.
+  - Each Lichess study becomes **one Studies Admin study**; every chapter with moves becomes **one position** named after the chapter (`[Event "Chapter name"]`) with its chapter start FEN and the **full movetext** (comments and variations kept). Chapters without moves (intro pages) are skipped and listed with the study.
+  - Imported studies appear in the **Imported Studies Queue** with a **Compiled Study PGN** preview (Copy / Download), then the same **☁ Upload All PGN to Supabase** panel uploads everything:
+    - Studies Admin → choose the **Study level** and the **Study title** (pick an existing title, or **+ Add a new title…** and type the name) exactly like the PGN Compiler. All imported positions are saved to that title with their chapter names kept as `[Event "…"]` (`portal_pdf_save_study` creates a missing title or appends to an existing one).
+    - Puzzle Admin / Training Admin → same behaviour as the PGN Compiler page.
+
+### Lichess OAuth setup (for "Connect Lichess")
+
+1. Create a Lichess OAuth app at https://lichess.org/account/oauth/app with redirect URI `https://gambitacademy-karthik.github.io/pdf-to-pgn-fen/lichess-callback.html` for the live site (and `http://127.0.0.1:5174/lichess-callback.html` for local development).
+2. Set `VITE_LICHESS_CLIENT_ID` to the app's client ID: in `.env.local` for local development (see `.env.example`) and in `.github/workflows/deploy-pages.yml` (Build site env) for GitHub Pages.
+
+Without `VITE_LICHESS_CLIENT_ID`, **Connect Lichess** shows a notice with the redirect URI to register; public study links and usernames still work.
 
 ## Supabase setup
 
@@ -45,7 +61,7 @@ npm ci
 npm run dev
 ```
 
-Then open the local Vite URL. The standalone PGN Compiler page is at `/pgn-compiler.html` (for example `http://localhost:5174/pgn-compiler.html`).
+Then open the local Vite URL. The standalone PGN Compiler page is at `/pgn-compiler.html` (for example `http://localhost:5174/pgn-compiler.html`). The Lichess Import page is at `/import-studies.html` (for example `http://localhost:5174/import-studies.html`), and its OAuth callback page is `/lichess-callback.html`.
 
 ## Build and verification
 

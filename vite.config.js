@@ -22,6 +22,8 @@ export default defineConfig({
       input: {
         main: resolve(rootDir, 'index.html'),
         pgnCompiler: resolve(rootDir, 'pgn-compiler.html'),
+        importStudies: resolve(rootDir, 'import-studies.html'),
+        lichessCallback: resolve(rootDir, 'lichess-callback.html'),
       },
     },
   },

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
-import { formatSinglePgn, formatStudyPgn } from '../lib/pgn.js'
+import { formatEventStudyPgn, formatSinglePgn, formatStudyPgn } from '../lib/pgn.js'
 
 const DEFAULT_CATEGORIES = ['Problembase', 'Mate in one', 'Mate in two', 'Mate in three']
 const DEFAULT_TRAINING_TYPES = ['Openings', 'Middle game training', 'Endgame training']
@@ -374,6 +374,91 @@ export function useSupabaseUploader() {
     trainingType,
   ])
 
+  // Bulk import (Lichess page): every group is saved as its own study title, positions keep their own [Event] names.
+  const uploadStudyGroups = useCallback(async (inputGroups) => {
+    setSupabaseMsg(null)
+    const groups = (Array.isArray(inputGroups) ? inputGroups : [])
+      .map((group) => ({
+        title: String((group && group.title) || '').replace(/\s+/g, ' ').trim(),
+        entries: (Array.isArray(group && group.entries) ? group.entries : []).filter((entry) => (
+          entry && String(entry.moves || '').trim() && String(entry.fen || '').trim() && !String(entry.fen).startsWith('8/8/8/8/8/8/8/8')
+        )),
+      }))
+      .filter((group) => group.title && group.entries.length)
+    if (!groups.length) {
+      setSupabaseMsg({ type: 'warn', text: 'No imported studies to upload. Import a Lichess study first.' })
+      return
+    }
+
+    const totalPositions = groups.reduce((sum, group) => sum + group.entries.length, 0)
+    setSupabaseBusy(true)
+    try {
+      if (studyTitlesLoading) throw new Error('Wait for the study titles to finish loading.')
+      if (studyTitlesError) throw new Error(studyTitlesError)
+      const levelNumber = Number(studyLevel)
+      const category = `Studies/Level ${studyLevel}`
+      const savedGroups = []
+      const failedGroups = []
+      for (const group of groups) {
+        try {
+          const pgn = formatEventStudyPgn(group.entries)
+          const { data: saved, error } = await supabase.rpc('portal_pdf_save_study', {
+            p_level: levelNumber,
+            p_title: group.title,
+            p_pgn: pgn,
+            p_tips: studyTips.trim() || null,
+          })
+          if (error) throw error
+          savedGroups.push({
+            title: group.title,
+            action: (saved && saved.action) || 'created',
+            count: Number(saved && saved.count) || group.entries.length,
+            chapterNumber: saved && saved.chapter_number != null ? Number(saved.chapter_number) : null,
+          })
+        } catch (groupError) {
+          failedGroups.push({ title: group.title, message: (groupError && groupError.message) || String(groupError) })
+        }
+      }
+
+      await loadStudyTitles(studyLevel)
+      let livePositions = 0
+      for (const saved of savedGroups) {
+        try {
+          const { data: liveData, error: liveError } = await supabase.rpc('portal_pdf_study_target', {
+            p_level: levelNumber,
+            p_title: saved.title,
+          })
+          if (liveError) throw liveError
+          const liveRow = Array.isArray(liveData) ? liveData[0] : liveData
+          if (liveRow && typeof liveRow.pgn_text === 'string') {
+            livePositions += (liveRow.pgn_text.match(/\[FEN "/g) || []).length
+          }
+        } catch (liveError) {
+          console.warn('Could not re-read the study after upload', liveError)
+        }
+      }
+
+      if (savedGroups.length) {
+        const parts = savedGroups.map((saved) => (saved.action === 'appended'
+          ? `"${saved.title}" appended with ${saved.count} position${saved.count === 1 ? '' : 's'}`
+          : `"${saved.title}" created with ${saved.count} position${saved.count === 1 ? '' : 's'}${saved.chapterNumber ? ` (chapter ${saved.chapterNumber})` : ''}`))
+        const liveText = livePositions > 0 ? ` Live studies in Supabase now hold ${livePositions} position${livePositions === 1 ? '' : 's'}.` : ''
+        const failedText = failedGroups.length ? ` Failed: ${failedGroups.map((failed) => `"${failed.title}" — ${failed.message}`).join('; ')}` : ''
+        setSupabaseMsg({
+          type: failedGroups.length ? 'warn' : 'ok',
+          text: `Uploaded ${savedGroups.length} stud${savedGroups.length === 1 ? 'y' : 'ies'} (${totalPositions} position${totalPositions === 1 ? '' : 's'}) to Studies Admin · ${category}: ${parts.join('; ')}.${liveText}${failedText}`,
+        })
+      } else {
+        setSupabaseMsg({ type: 'err', text: `Supabase upload failed: ${failedGroups.map((failed) => `"${failed.title}" — ${failed.message}`).join('; ')}` })
+      }
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err)
+      setSupabaseMsg({ type: 'err', text: 'Supabase upload failed: ' + msg })
+    } finally {
+      setSupabaseBusy(false)
+    }
+  }, [loadStudyTitles, studyLevel, studyTitlesError, studyTitlesLoading, studyTips])
+
   const boxProps = useMemo(() => ({
     categories,
     categoryChoice,
@@ -438,6 +523,7 @@ export function useSupabaseUploader() {
     busy: supabaseBusy,
     message: supabaseMsg,
     uploadEntries,
+    uploadStudyGroups,
     clearMessage,
     createStudyTitle,
   }

@@ -90,6 +90,16 @@ export function formatStudyPgn({ title, entry }) {
   return `[Event "${event}"]\n[FEN "${entry.fen}"]\n\n${withResult}\n`
 }
 
+/** Study PGN where each position keeps its own [Event] name (e.g. imported Lichess chapter names). */
+export function formatEventStudyPgn(entries) {
+  return (entries || []).map((entry) => {
+    const event = String(entry.event || 'Position').replace(/"/g, "'")
+    const moves = String(entry.moves || '').trim()
+    const withResult = /(?:^|\s)(?:\*|1-0|0-1|1\/2-1\/2)\s*$/.test(moves) ? moves : `${moves} *`
+    return `[Event "${event}"]\n[FEN "${entry.fen}"]\n\n${withResult}\n`
+  }).join('\n\n')
+}
+
 export function sanitizeFileBase(name) {
   const base = String(name || 'chess-positions')
     .replace(/\.[^.]+$/, '')

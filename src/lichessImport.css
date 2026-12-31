@@ -1,0 +1,327 @@
+/* Gambit Chess Academy — Lichess Import page */
+
+.lichess-open-btn {
+  align-self: flex-start;
+  gap: 8px;
+  padding: 10px 18px;
+  font-size: 14px;
+}
+
+.lichess-queue-item { align-items: flex-start; }
+
+/* ---------- Bulk import modal ---------- */
+
+.lichess-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(2, 6, 23, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 46px 16px 24px;
+  overflow-y: auto;
+}
+
+.lichess-modal {
+  width: 100%;
+  max-width: 560px;
+  background: linear-gradient(180deg, #0f172a 0%, #0b1220 100%);
+  border: 1px solid #283548;
+  border-radius: 20px;
+  box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.9);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: lichess-modal-in 0.16s ease-out;
+}
+
+@keyframes lichess-modal-in {
+  from { transform: translateY(8px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+.lichess-modal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 18px 14px;
+  border-bottom: 1px solid #1e293b;
+}
+
+.lichess-modal-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  color: #fcd34d;
+  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+}
+
+.lichess-modal-headtext { flex: 1; min-width: 0; }
+
+.lichess-modal-headtext h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #f8fafc;
+}
+
+.lichess-modal-headtext p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.lichess-modal-close {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 8px;
+}
+
+.lichess-modal-close:hover:not(:disabled) { color: #f8fafc; background: rgba(148, 163, 184, 0.14); }
+.lichess-modal-close:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.lichess-modal-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lichess-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 13px 18px;
+  border-top: 1px solid #1e293b;
+  background: rgba(5, 8, 17, 0.45);
+}
+
+.lichess-modal-foot-split { justify-content: space-between; }
+.lichess-import-btn { min-width: 138px; justify-content: center; }
+
+/* Connected account banner */
+
+.lichess-connected {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #047857;
+  background: rgba(6, 78, 59, 0.32);
+}
+
+.lichess-connected-check {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #052e16;
+  background: #34d399;
+}
+
+.lichess-connected-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.lichess-connected-text strong { font-size: 13px; color: #a7f3d0; }
+.lichess-connected-text span { font-size: 11.5px; color: #6ee7b7; opacity: 0.85; }
+
+.lichess-connect-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #1e293b;
+  border-radius: 12px;
+  background: rgba(11, 18, 32, 0.7);
+}
+
+.lichess-connect-hint { font-size: 12px; color: var(--muted); flex: 1 1 200px; line-height: 1.45; }
+.lichess-browse-hint { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+.lichess-browse-row { display: flex; align-items: center; gap: 8px; }
+.lichess-input-icon { flex-shrink: 0; font-size: 14px; color: #94a3b8; }
+.lichess-browse-input { flex: 1; }
+.lichess-browse-btn { flex-shrink: 0; min-width: 88px; justify-content: center; }
+
+.lichess-list-tools { display: flex; align-items: center; gap: 8px; }
+.lichess-search-input { flex: 1; }
+.lichess-refresh-btn { flex-shrink: 0; padding: 6px 11px; font-size: 15px; }
+
+.lichess-select-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.lichess-list-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.15);
+  border: 1px solid rgba(99, 102, 241, 0.32);
+  white-space: nowrap;
+}
+
+.lichess-selected-count { margin-left: auto; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+
+.lichess-study-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.lichess-study-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #1e293b;
+  border-radius: 12px;
+  background: #0b1220;
+  cursor: pointer;
+}
+
+.lichess-study-item:hover { border-color: #334155; }
+.lichess-study-item.selected { border-color: #6366f1; background: rgba(99, 102, 241, 0.12); }
+.lichess-study-item input[type='checkbox'] { accent-color: #6366f1; width: 15px; height: 15px; flex-shrink: 0; }
+
+.lichess-study-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lichess-study-main strong { font-size: 13px; color: #f1f5f9; font-weight: 700; overflow-wrap: anywhere; }
+.lichess-study-main span { font-size: 11px; color: var(--muted); }
+.lichess-study-id { flex-shrink: 0; font-size: 10.5px; }
+
+.lichess-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  padding: 26px 14px;
+  border: 1px dashed #334155;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.4);
+}
+
+.lichess-empty strong { font-size: 13px; color: #e2e8f0; }
+.lichess-empty span:not(.lichess-empty-icon) { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+
+.lichess-empty-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  margin-bottom: 4px;
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid #334155;
+}
+
+/* Import progress */
+
+.lichess-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.lichess-progress-head strong { color: #e2e8f0; font-weight: 700; }
+
+.lichess-progress {
+  height: 7px;
+  border-radius: 999px;
+  background: #1e293b;
+  overflow: hidden;
+}
+
+.lichess-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6366f1, #818cf8);
+  transition: width 0.2s ease;
+}
+
+.lichess-result-list { display: flex; flex-direction: column; gap: 8px; }
+.lichess-result-item { display: flex; align-items: flex-start; gap: 10px; padding: 4px 2px; }
+
+.lichess-result-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.lichess-result-item.ok .lichess-result-icon { color: #6ee7b7; background: rgba(6, 78, 59, 0.5); border: 1px solid #047857; }
+.lichess-result-item.skipped .lichess-result-icon { color: #fcd34d; background: rgba(120, 53, 15, 0.4); border: 1px solid #b45309; }
+.lichess-result-item.failed .lichess-result-icon { color: #fca5a5; background: rgba(127, 29, 29, 0.45); border: 1px solid #b91c1c; }
+
+.lichess-result-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.lichess-result-main strong { font-size: 13px; color: #f1f5f9; }
+.lichess-result-main span { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.lichess-result-summary { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+
+/* ---------- OAuth callback page ---------- */
+
+.lichess-callback-wrap {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.lichess-callback-card {
+  max-width: 460px;
+  width: 100%;
+  padding: 28px 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.lichess-callback-card h1 { margin: 4px 0 0; font-size: 19px; font-weight: 800; }
+.lichess-callback-card p { margin: 0 0 6px; font-size: 13px; color: var(--muted); line-height: 1.55; overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .lichess-modal-overlay { padding: 14px 10px 20px; }
+  .lichess-browse-row { flex-wrap: wrap; }
+  .lichess-browse-input { flex-basis: 100%; }
+  .lichess-browse-btn { width: 100%; }
+}
