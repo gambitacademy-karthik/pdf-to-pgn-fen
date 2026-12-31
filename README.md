@@ -4,6 +4,8 @@ Standalone PDF to FEN and PGN puzzle compiler for Gambit Chess Academy.
 
 **Live site:** https://gambitacademy-karthik.github.io/pdf-to-pgn-fen/
 
+The **← Coach Portal** button in the top bar of every page (PDF → FEN, PGN Compiler, Lichess Import) returns to the Coach Portal at https://gambitacademy-karthik.github.io/coach-portal/ (override for local development with `VITE_COACH_PORTAL_URL`).
+
 ## Features
 
 - Extract chess positions from PDF pages or screenshots. PDF.js and its worker are bundled locally for reliable loading.

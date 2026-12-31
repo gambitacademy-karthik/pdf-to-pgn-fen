@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import SupabaseUploadBox from './components/SupabaseUploadBox.jsx'
 import { useSupabaseUploader } from './hooks/useSupabaseUploader.js'
+import { COACH_PORTAL_URL } from './lib/links.js'
 import { downloadTextFile } from './lib/pgn.js'
 import {
   comparePgnFiles,
@@ -292,6 +293,7 @@ export default function PgnCompilerApp() {
           </button>
           <a className="btn" href={`${import.meta.env.BASE_URL}import-studies.html`}>Lichess Import</a>
           <a className="btn" href={import.meta.env.BASE_URL}>← PDF → FEN</a>
+          <a className="btn" href={COACH_PORTAL_URL}>← Coach Portal</a>
         </div>
       </header>
 

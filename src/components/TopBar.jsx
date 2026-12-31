@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { COACH_PORTAL_URL } from '../lib/links.js'
 
 function TopBar() {
   return (
@@ -13,6 +14,7 @@ function TopBar() {
       <div className="upload-actions">
         <a className="btn" href={`${import.meta.env.BASE_URL}pgn-compiler.html`}>PGN Compiler</a>
         <a className="btn" href={`${import.meta.env.BASE_URL}import-studies.html`}>Lichess Import</a>
+        <a className="btn" href={COACH_PORTAL_URL}>← Coach Portal</a>
         <input type="file" id="fileInput" accept=".pdf,application/pdf,image/*" hidden />
         <button className="btn btn-primary" id="btnUploadPdf" type="button">Open PDF File</button>
         <button className="btn" id="btnUploadImg" type="button">Open Image / Screenshot</button>
